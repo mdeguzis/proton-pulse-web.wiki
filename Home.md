@@ -6,6 +6,7 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 
 ## Pages
 
+- [Developer Guide](Developer-Guide) - local setup, pre-push gate, staging workflow, all Makefile targets
 - [Data Pipeline](Data-Pipeline) - GitHub Actions CI/CD pipeline that builds and deploys game data
 - [API Reference](API-Reference) - Supabase REST endpoints and query shapes used by the site and plugin
 - [Supabase Voting](Supabase-Voting) - voting table schemas, RLS, and TrackedConfig fields
