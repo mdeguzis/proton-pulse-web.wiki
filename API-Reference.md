@@ -1,6 +1,6 @@
 # API Reference
 
-This page covers all external APIs used by Proton Pulse: the Supabase REST layer, the plugin's Python callables, and the Steam CEF APIs.
+Supabase REST endpoints used by the proton-pulse-web site and the decky-proton-pulse plugin. For plugin-only APIs (Python callables, Steam CEF), see the [decky-proton-pulse wiki](https://github.com/mdeguzis/decky-proton-pulse/wiki/API-Reference).
 
 ---
 
@@ -300,81 +300,3 @@ SUPABASE_DB_URL='postgresql://...' make backup-supabase
 
 ---
 
-## Python Callables
-
-These methods are defined in `main.py` and callable from TypeScript via `callable()` from `@decky/api`.
-
-### `get_system_info() -> SystemInfo`
-
-Returns detected system specs. Called once on mount; result cached in state.
-
-```typescript
-const getSystemInfo = callable<[], SystemInfo>('get_system_info');
-```
-
-Returns:
-```typescript
-{
-  cpu: string | null;
-  ram_gb: number | null;
-  gpu: string | null;
-  gpu_vendor: 'nvidia' | 'amd' | 'intel' | 'other' | null;
-  driver_version: string | null;
-  kernel: string | null;
-  distro: string | null;
-  proton_custom: string | null;
-}
-```
-
----
-
-### `fetch_protondb_summary(app_id: string) -> ProtonDBSummary | {}`
-
-Fetches the ProtonDB summary for a game. Returns `{}` on 404 or network error. Cached per `app_id`.
-
-```typescript
-interface ProtonDBSummary {
-  score: number;
-  tier: ProtonRating;
-  total: number;
-  trendingTier: ProtonRating;
-  bestReportedTier: ProtonRating;
-  confidence: string;
-}
-```
-
----
-
-### `fetch_protondb_reports(app_id: string) -> ProtonDBReport[]`
-
-Returns `[]` on error. Retries on 429 with exponential backoff (2s, 4s, 8s × 3). Cached per `app_id`.
-
----
-
-### `is_game_running() -> bool`
-
-Returns `true` if any game is running (`pgrep -f SteamLaunch`). Polled every 5 s.
-
----
-
-### `set_log_level(level: string) -> bool`
-
-Accepted values: `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"`.
-
----
-
-### `get_log_contents() -> str`
-
-Returns last 200 lines of `/tmp/decky-proton-pulse.log`. Called by `LogViewer` every 3 s.
-
----
-
-## CEF APIs Used
-
-| API | Usage |
-|---|---|
-| `SteamClient.Apps.SetAppLaunchOptions(appId, options)` | Apply or clear launch options |
-| `SteamClient.Apps.GetAppOverviewByAppID(appId)` | Get game display name |
-| `SteamClient.GameSessions.GetRunningApps()` | Check if a game is running |
-
-These are unofficial Steam-internal APIs. Type stubs in `@decky/ui` may be incomplete — use `as any` where the compiler complains.
