@@ -7,6 +7,7 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 ## Pages
 
 - [Developer Guide](Developer-Guide) - local setup, pre-push gate, staging workflow, all Makefile targets
+- [Web Deploy Workflow](Web-Deploy-Workflow) - end-to-end release flow: feature branches, staging, and production; branching and issue rules
 - [Caching and Cache Busting](Caching-and-Cache-Busting) - how `?v=` content hashes invalidate browser and CDN caches, and how to verify a deploy
 - [Data Pipeline](Data-Pipeline) - GitHub Actions CI/CD pipeline that builds and deploys game data
 - [API Reference](API-Reference) - Supabase REST endpoints and query shapes used by the site and plugin
