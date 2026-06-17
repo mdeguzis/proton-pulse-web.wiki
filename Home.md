@@ -14,3 +14,4 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 - [Steam Auth Flow](Steam-Auth-Flow) - Steam sign-in flow used by the static site
 - [Content Moderation](Content-Moderation) - automated moderation pipeline, admin roles, and flagged report handling
 - [Design Palette](Design-Palette) - color palette, typography, and UI component reference
+- [Site Design Principles](Site-Design-Principles) - layout/grouping rules: cards, subheads, highlight banners
