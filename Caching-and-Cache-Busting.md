@@ -42,6 +42,25 @@ curl -s "https://mdeguzis.github.io/proton-pulse-web-staging/admin.html?cb=$(dat
 
 The server ignores the `?cb=` value, but the CDN sees an uncached URL and serves the freshly deployed file.
 
+## Mobile Android browser caching
+
+Android Chrome (and other mobile browsers) sometimes cache HTML pages aggressively, ignoring CDN TTLs. The result is the browser loads a stale HTML file that references old `?v=` hashes, so none of the new JS or CSS is picked up even after a successful deploy. The about page shows the correct version (it fetches `version.json` at runtime, bypassing the HTML cache), but the rest of the UI stays on the old build.
+
+The fix applied as of 2026-06-18: every HTML page now includes three meta tags immediately after `<meta charset="utf-8">`:
+
+```html
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+```
+
+These tell the browser the HTML must always be revalidated against the server. JS and CSS are unaffected -- they are still cached normally via their `?v=` hashes and only refetched when the hash changes.
+
+If a user on mobile reports seeing an old version after a confirmed deploy:
+1. Ask them to check the about page for the expected version and commit SHA.
+2. If the about page shows the right version but the UI is wrong, it is a page-level HTML cache. A hard reload (long-press refresh in Chrome, or clear site data for the domain) will fix it.
+3. The no-cache meta tags should prevent recurrence for deploys after 2026-06-18.
+
 ## Quick reference
 
 | Task | Command |
@@ -50,4 +69,4 @@ The server ignores the `?cb=` value, but the CDN sees an uncached URL and serves
 | Regenerate, then test and smoke | `make pre-push` |
 | Verify a deployed file, bypassing the CDN | `curl ".../file?cb=$(date +%s)"` |
 
-Last verified: 2026-06-16.
+Last verified: 2026-06-18.
