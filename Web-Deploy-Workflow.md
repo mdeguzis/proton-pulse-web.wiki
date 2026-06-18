@@ -8,10 +8,11 @@ This page covers the end-to-end release process for [proton-pulse-web](https://g
 - [Overview](#overview)
 - [Before you start](#before-you-start)
 - [Step 1: make changes and pre-push](#step-1-make-changes-and-pre-push)
-- [Step 2: commit and push to main](#step-2-commit-and-push-to-main)
-- [Step 3: deploy to staging](#step-3-deploy-to-staging)
+- [Step 2: commit and push to staging](#step-2-commit-and-push-to-staging)
+- [Step 3: deploy to staging site](#step-3-deploy-to-staging-site)
 - [Step 4: review on staging](#step-4-review-on-staging)
-- [Step 5: promote to production](#step-5-promote-to-production)
+- [Step 5: open a PR and merge to main](#step-5-open-a-pr-and-merge-to-main)
+- [Step 6: promote to production](#step-6-promote-to-production)
 - [Full pipeline deploy](#full-pipeline-deploy)
 - [CI workflows](#ci-workflows)
 - [Skipping staging](#skipping-staging)
@@ -23,18 +24,21 @@ This page covers the end-to-end release process for [proton-pulse-web](https://g
 
 Every change needs a GitHub issue. This is the paper trail and the anchor for staging/prod comments.
 
+All in-progress code goes to the `staging` branch. Production (`main`) only receives code through a reviewed and approved PR.
+
 ### Features
 
 1. Create a GitHub issue: `gh issue create --repo mdeguzis/proton-pulse-web --title "..." --label enhancement`
-2. Create a feature branch off `main`: `git checkout -b feature/<short-name>`
+2. Create a feature branch off `staging`: `git checkout staging && git checkout -b feature/<short-name>`
 3. Do all work on the feature branch. Reference the issue in commits: `feat: ... (closes #N)`
-4. Go through the normal staging review flow before merging to `main`.
-5. After the issue closes, delete the branch: `git push origin --delete feature/<short-name>`
+4. Merge the feature branch into `staging` when ready: `git checkout staging && git merge feature/<short-name> && git push origin staging`
+5. Go through the staging review flow. Open a PR `staging` -> `main` once satisfied.
+6. After the issue closes, delete the branch: `git push origin --delete feature/<short-name>`
 
 ### Bugs
 
 1. Create a GitHub issue: `gh issue create --repo mdeguzis/proton-pulse-web --title "..." --label bug`
-2. Bugs may be fixed directly on `main`. Larger fixes can use a `fix/<short-name>` branch.
+2. Commit the fix to the `staging` branch (or a `fix/<short-name>` branch merged into `staging`).
 3. Reference the issue in the commit: `fix: ... (closes #N)`
 
 Branch naming: `feature/<short-name>` for features, `fix/<short-name>` for standalone bug branches.
@@ -46,10 +50,10 @@ Branch naming: `feature/<short-name>` for features, `fix/<short-name>` for stand
 All changes follow this path:
 
 ```
-local changes -> pre-push checks -> push to main -> staging deploy -> staging review -> production
+local changes -> pre-push checks -> push to staging -> staging deploy -> staging review -> PR staging->main -> production
 ```
 
-Production is never touched until staging has been reviewed and explicitly approved. The `make gh-pages-only` and `make gh-run` targets both enforce this by running `check-staging-sync` before doing anything -- they will refuse to deploy to production if staging is behind `HEAD`.
+Production (`main`) is never touched until staging has been reviewed and the PR has been approved. Branch protection on `main` requires 1 approved review and a passing `test` CI check before any merge can proceed.
 
 ---
 
@@ -65,6 +69,12 @@ All deploy targets require `gh` (GitHub CLI) and a valid session. Confirm before
 
 ```bash
 gh auth status
+```
+
+Make sure you are on the `staging` branch before making changes:
+
+```bash
+git checkout staging
 ```
 
 ---
@@ -96,12 +106,12 @@ The manifest test in Jest catches rule 1 automatically -- `npm test` will fail i
 
 ---
 
-## Step 2: commit and push to main
+## Step 2: commit and push to staging
 
 ```bash
 git add <files>
 git commit -m "feat: ..."
-git push origin main
+git push origin staging
 ```
 
 Commit messages must follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `chore:`, `ci:`, `docs:`, etc.
@@ -109,19 +119,19 @@ Commit messages must follow [Conventional Commits](https://www.conventionalcommi
 On push, CI runs automatically:
 
 - **CI** (`ci.yml`) - Jest tests with coverage, Supabase schema/RLS integration tests
-- **Sync staging repo** (`sync-staging-main.yml`) - mirrors `main` branch to `proton-pulse-web-staging` repo
+- **Sync staging repo** (`sync-staging-main.yml`) - mirrors changes to `proton-pulse-web-staging` repo
 
 Watch CI at: https://github.com/mdeguzis/proton-pulse-web/actions
 
 ---
 
-## Step 3: deploy to staging
+## Step 3: deploy to staging site
 
 ```bash
 make gh-staging
 ```
 
-This triggers `update-data.yml` with `staging_only=true`. It copies all shell files from `main` to the staging repo's `gh-pages` branch via orphan commit (no shared history with production's `gh-pages`).
+This triggers `update-data.yml` with `staging_only=true`. The workflow checks out the `staging` branch and copies all shell files to the staging repo's `gh-pages` branch via orphan commit (no shared history with production's `gh-pages`).
 
 The target prints the Actions run URL and the staging preview URL when it fires.
 
@@ -149,17 +159,33 @@ Post the staging run URL and staging preview URL as a comment on the relevant Gi
 
 ---
 
-## Step 5: promote to production
+## Step 5: open a PR and merge to main
 
-**This step must always be performed by a human.** Never delegate it to an automated process or AI assistant.
+**This step must always be performed by a human.** Never merge the PR yourself.
 
-Once staging is confirmed good:
+Once staging is confirmed good, open a PR from `staging` to `main`:
+
+```bash
+gh pr create --base main --head staging --repo mdeguzis/proton-pulse-web --title "..." --body "..."
+```
+
+Branch protection on `main` requires:
+- At least 1 approved review
+- Passing `test` CI status check
+
+The user reviews the PR, approves it, and merges it. Only after the merge does production get updated.
+
+---
+
+## Step 6: promote to production
+
+After the PR is merged to `main`:
 
 ```bash
 make gh-pages-only
 ```
 
-This deploys the current `main` branch content to the live site without re-running the data pipeline. Before firing the workflow it verifies that staging is in sync with `HEAD` -- if staging is behind, it will refuse and print the SHA mismatch.
+This deploys the current `main` branch content to the live site without re-running the data pipeline. Before firing the workflow it verifies that the staging site is in sync with `origin/staging` -- if staging is behind, it will refuse and print the SHA mismatch.
 
 Watch the run:
 
@@ -181,7 +207,7 @@ Use this when game data also needs refreshing (new pipeline features, data forma
 make gh-run
 ```
 
-This runs the full data pipeline (Steam catalog fetch, ProtonDB probe, finalize, search index) and then deploys to production. It also requires staging to be in sync with `HEAD`.
+This runs the full data pipeline (Steam catalog fetch, ProtonDB probe, finalize, search index) and then deploys to production. It also requires the staging site to be in sync with `origin/staging`.
 
 ---
 
@@ -189,10 +215,10 @@ This runs the full data pipeline (Steam catalog fetch, ProtonDB probe, finalize,
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| CI (`ci.yml`) | push to main, daily | Jest + coverage, Supabase schema/RLS tests |
+| CI (`ci.yml`) | push to main/staging, daily | Jest + coverage, Supabase schema/RLS tests |
 | Update ProtonDB Data (`update-data.yml`) | manual dispatch, staging/prod deploy targets | Data pipeline and/or deploy to gh-pages |
 | Content Moderation (`content-moderation.yml`) | scheduled | Scans submitted reports for banned phrases |
-| Sync staging repo (`sync-staging-main.yml`) | push to main, daily | Mirrors `main` branch to staging repo |
+| Sync staging repo (`sync-staging-main.yml`) | push to main/staging, daily | Mirrors branch to staging repo |
 | pages-build-deployment | automatic on gh-pages push | GitHub Pages build for the live site |
 
 Badges for all workflows are in the README.
