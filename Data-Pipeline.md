@@ -152,6 +152,37 @@ From run [24434781792](https://github.com/mdeguzis/proton-pulse-data/actions/run
 
 4 hours 19 minutes to re-fetch apps that were already successfully backfilled in the previous run.
 
+## Static Output Files
+
+The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`finalize`). All are deployed to the `gh-pages` branch and served as static JSON.
+
+| File | Script | Purpose |
+|---|---|---|
+| `data/{appId}/` | `finalize.py` | Per-game ProtonDB + Pulse report year-bucket files |
+| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount]` rows for every game in our dataset |
+| `recent-reports.json` | `finalize.py` | Top 100 games sorted by most recent report timestamp |
+| `most_played.json` | `most_played.py` | Steam's current top charts with ProtonDB tier, rated + unrated + catalog-only buckets |
+| `steam-catalog.json` | `most_played.py` | `{ appId: name }` for Steam chart games with no ProtonDB data (see below) |
+| `game-images.json` | `game_images.py` | `{ appId: url }` for games where the standard CDN header URL 404s (hashed paths) |
+| `game-images-cache.json` | `game_images.py` | Unified probe cache tracking status + probed date per app ID |
+| `stats.json` | `stats.py` | Aggregate counts for the /stats page |
+
+### Steam Catalog Stub Pages
+
+Some games appear in Steam's most-played charts but have no ProtonDB reports and no entry in `search-index.json`. Without a name source, the site previously skipped them entirely.
+
+The pipeline now runs a catalog-only pass at the end of `build_most_played()`:
+
+1. Any Steam chart game not in `search-index.json` is looked up in the cached Steam game catalog (`.cache/steam-game-catalog.json`, populated by the `steam-catalog` CLI step using `STEAM_API_KEY`).
+2. Matched games are appended to `most_played.json` with `rating: "catalog"` and zero report counts.
+3. `steam-catalog.json` is written alongside: a minimal `{ appId: name }` map of just these catalog-only games.
+
+The frontend uses `steam-catalog.json` in two ways:
+- Home page: `rating: "catalog"` entries are included in the "Not rated yet" toggle bucket alongside `rating: "pending"` games.
+- Game page: when no reports exist and the search-index has no entry, `steam-catalog.json` is fetched as a title fallback so a proper stub page is shown (with a submit CTA) instead of the generic "not in our mirror" error.
+
+`game_images.py` treats all IDs in `steam-catalog.json` as hot, meaning their header images are always probed on each run instead of waiting for the backlog queue.
+
 ## Relationship to Other Wiki Pages
 
 - [[ProtonDB Data Resolution]] -- Documents the plugin-side lookup strategy (mirror -> live-detailed -> live-summary) that consumes the data this pipeline produces.
