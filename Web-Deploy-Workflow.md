@@ -151,6 +151,8 @@ Post the staging run URL and staging preview URL as a comment on the relevant Gi
 
 ## Step 5: promote to production
 
+**This step must always be performed by a human.** Never delegate it to an automated process or AI assistant.
+
 Once staging is confirmed good:
 
 ```bash
