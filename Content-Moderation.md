@@ -90,7 +90,7 @@ Plus **In Review** (a status change) and **Delete flag entry** (removes only the
 
 How each action lands depends on where the report lives:
 
-- **Pulse reports** are rows in `user_configs`. Shadow ban sets `is_hidden = true`; the SELECT policy `public read non-hidden configs` then shows the row only to its owner. Release clears `is_hidden` and `is_flagged`. Delete removes the row. Admins can write to `user_configs` through the `admins update configs` and `admins delete configs` policies (an `EXISTS` check against `public.admins`).
+- **Pulse reports** are rows in `user_configs`. Shadow ban sets `is_hidden = true`; the SELECT policy `public read non-hidden configs` (`is_hidden = false OR owner`) then shows the row only to its owner, and `moderators read all configs` lets admins still see it. Release clears `is_hidden` and `is_flagged`. Delete removes the row. Writes are scoped to the granular permissions: `manage_reports update configs` (UPDATE) and `delete_reports delete configs` (DELETE), both via `current_user_has_permission(...)`.
 - **ProtonDB mirror reports** are not in our database, so we cannot edit them. Instead a row goes into `public.report_moderation` keyed by `(app_id, report_key, source)`, and the game page filters those reports out at render time. The upstream ProtonDB mirror is never changed. Release deletes the suppression row.
 
 Each report action also marks the originating flag `complete`.

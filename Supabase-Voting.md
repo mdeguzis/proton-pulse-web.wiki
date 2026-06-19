@@ -138,8 +138,8 @@ All tables use the Supabase publishable (anon) key — no server-side secret is 
 
 ### `user_configs`
 - `anon`, `authenticated`: `SELECT`, `INSERT`
-- RLS enabled; policies allow public read of non-hidden rows (plus the owner's own rows) and insert
-- Admins (`EXISTS` in `public.admins`) can `UPDATE` and `DELETE` any row for moderation (`admins update configs`, `admins delete configs`)
+- RLS enabled; SELECT is `public read non-hidden configs` (`is_hidden = false OR owner`) plus `moderators read all configs` for admins with `manage_reports`. There are no open `USING (true)` read policies, so `is_hidden` genuinely hides a row.
+- Moderation writes are permission-scoped: `manage_reports update configs` (UPDATE) and `delete_reports delete configs` (DELETE), via `current_user_has_permission(...)`
 
 ### `report_moderation`
 - `anon`, `authenticated`: `SELECT` (so the game page can filter suppressed reports)
