@@ -99,13 +99,51 @@ Per-user plugin settings synced by the Decky Plugin (bookmarks, preferences, etc
 
 ---
 
+### `public.report_moderation`
+
+Suppression list for ProtonDB mirror reports an admin has acted on. Pulse reports use `user_configs.is_hidden`, but ProtonDB reports come from the static mirror and have no database row, so we record the moderation here and the game page filters them out at render time.
+
+> Migration: `supabase/migrations/20260618040000_report_moderation.sql`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `bigint` (identity PK) | |
+| `flag_id` | `bigint` | FK to `flagged_reports(id)`, `ON DELETE SET NULL` |
+| `app_id` | `text` | Steam App ID |
+| `report_key` | `text` | `timestamp:gpu(20):protonVersion(15)`, matches the key the game page computes |
+| `source` | `text` | Report source (e.g. `protondb`) |
+| `action` | `text` | `shadowban` or `deleted` (both hide it; kept for audit) |
+| `reason` | `text` | Optional |
+| `moderated_by` | `uuid` | |
+| `flagged_at` | `timestamptz` | Original flag time, for ordering |
+| `moderated_at` | `timestamptz` | Default `now()` |
+
+**Unique:** `(app_id, report_key, source)`
+
+---
+
+## Functions
+
+### `public.submit_flag(...)`
+
+SECURITY DEFINER upsert used by the site to flag a report. `flagged_reports` has a unique constraint on `(app_id, report_key)`, so a plain insert 409s on re-flag. This function inserts or, on conflict, re-opens the existing flag (`status = 'open'`, fresh `flagged_at`). Granted to `anon` and `authenticated`.
+
+> Migration: `supabase/migrations/20260618050000_submit_flag_reopen.sql`
+
+---
+
 ## Grants & RLS
 
 All tables use the Supabase publishable (anon) key — no server-side secret is ever embedded in the plugin or web app.
 
 ### `user_configs`
 - `anon`, `authenticated`: `SELECT`, `INSERT`
-- RLS enabled; policies allow public read and insert
+- RLS enabled; policies allow public read of non-hidden rows (plus the owner's own rows) and insert
+- Admins (`EXISTS` in `public.admins`) can `UPDATE` and `DELETE` any row for moderation (`admins update configs`, `admins delete configs`)
+
+### `report_moderation`
+- `anon`, `authenticated`: `SELECT` (so the game page can filter suppressed reports)
+- Admins (`EXISTS` in `public.admins`): full `INSERT`/`UPDATE`/`DELETE`
 
 ### `user_proton_configs`
 - `anon`, `authenticated`: `SELECT`, `INSERT`, `UPDATE`

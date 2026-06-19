@@ -75,3 +75,26 @@ To find a user's UUID: look it up in the Supabase dashboard under Authentication
 When a user is added to `public.banned_users`, a trigger (`trg_hide_configs_on_ban`) automatically sets `is_hidden = true` on all their `user_configs` rows. This removes their reports from public views immediately without needing a separate moderation step.
 
 Banned users are matched by `proton_pulse_user_id` (for signed-in users) or `client_id` (for anonymous submissions).
+
+---
+
+## Flagged Report Actions
+
+Reviewing a flagged report in the admin panel (Flagged Reports tab) gives three outcomes, available for any report regardless of source:
+
+- **Release** keeps the report and clears its flagged/hidden state.
+- **Shadow ban** hides it from everyone except the submitter.
+- **Delete report** removes it from the site.
+
+Plus **In Review** (a status change) and **Delete flag entry** (removes only the flag log row, not the report). The action bar appears at both the top and bottom of the review screen.
+
+How each action lands depends on where the report lives:
+
+- **Pulse reports** are rows in `user_configs`. Shadow ban sets `is_hidden = true`; the SELECT policy `public read non-hidden configs` then shows the row only to its owner. Release clears `is_hidden` and `is_flagged`. Delete removes the row. Admins can write to `user_configs` through the `admins update configs` and `admins delete configs` policies (an `EXISTS` check against `public.admins`).
+- **ProtonDB mirror reports** are not in our database, so we cannot edit them. Instead a row goes into `public.report_moderation` keyed by `(app_id, report_key, source)`, and the game page filters those reports out at render time. The upstream ProtonDB mirror is never changed. Release deletes the suppression row.
+
+Each report action also marks the originating flag `complete`.
+
+## Re-flagging and re-opening
+
+`flagged_reports` has a unique constraint on `(app_id, report_key)`, so a report can only ever have one flag row. Re-flagging therefore needs to re-open the existing flag rather than insert a duplicate. The site calls the `submit_flag` SECURITY DEFINER function, which upserts on that key and resets `status` to `open` with a fresh `flagged_at`. Anonymous visitors can call it (they cannot UPDATE `flagged_reports` directly), so a report that was reviewed and then abused again resurfaces in the queue.
