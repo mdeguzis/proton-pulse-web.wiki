@@ -216,7 +216,9 @@ Every run appends one line to `backups.jsonl` at the root of the backup repo. Ea
   "date": "2026-06-22",
   "trigger": "scheduled",
   "run_id": "12345678",
+  "run_url": "https://github.com/mdeguzis/proton-pulse-web/actions/runs/12345678",
   "source_sha": "abc1234",
+  "source_url": "https://github.com/mdeguzis/proton-pulse-web/commit/abc1234",
   "files": [
     { "name": "backup-2026-06-22-schema.tar.gz", "size_bytes": 8192, "row_count": null },
     { "name": "backup-2026-06-22-user_configs.tar.gz", "size_bytes": 204800, "row_count": 1234 }
