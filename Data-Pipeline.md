@@ -183,6 +183,55 @@ The frontend uses `steam-catalog.json` in two ways:
 
 `game_images.py` treats all IDs in `steam-catalog.json` as hot, meaning their header images are always probed on each run instead of waiting for the backlog queue.
 
+## Automated Backups
+
+The `backup.yml` workflow backs up Supabase data and a site snapshot to [proton-pulse-data-backup](https://github.com/mdeguzis/proton-pulse-data-backup).
+
+### When it runs
+
+| Trigger | Frequency | Commit label |
+|---|---|---|
+| Cron schedule | Every Sunday at 04:00 UTC | `backup (scheduled): YYYY-MM-DD` |
+| After "Update ProtonDB Data" succeeds | Every successful CI run | `backup (post-deploy): YYYY-MM-DD` |
+| Manual (workflow_dispatch) | On demand | `backup (manual): YYYY-MM-DD` |
+
+### What is backed up
+
+| Archive | Contents | PII handling |
+|---|---|---|
+| `backup-YYYY-MM-DD-schema.tar.gz` | SQL DDL for all public tables, RLS policies | None |
+| `backup-YYYY-MM-DD-user_configs.tar.gz` | All visible game compatibility reports | client_id + proton_pulse_user_id HMAC-pseudonymized; notes sanitized |
+| `backup-YYYY-MM-DD-author_avatars.tar.gz` | Steam avatar cache | steam_id excluded; proton_pulse_user_id HMAC-pseudonymized |
+| `backup-YYYY-MM-DD-site.tar.gz` | Snapshot of deployed gh-pages HTML/JS/CSS | None |
+
+Auth data (auth.users, admins, banned_users, claimed_client_ids) is never exported.
+
+### Backup log
+
+Every run appends one line to `backups.jsonl` at the root of the backup repo. Each entry contains:
+
+```json
+{
+  "ts": "2026-06-22T16:00:00.000Z",
+  "date": "2026-06-22",
+  "trigger": "scheduled",
+  "run_id": "12345678",
+  "source_sha": "abc1234",
+  "files": [
+    { "name": "backup-2026-06-22-schema.tar.gz", "size_bytes": 8192, "row_count": null },
+    { "name": "backup-2026-06-22-user_configs.tar.gz", "size_bytes": 204800, "row_count": 1234 }
+  ]
+}
+```
+
+### How to trigger a manual backup
+
+In the proton-pulse-web repo, go to Actions > Backup > Run workflow. Choose the backup type (default: all).
+
+### How to restore
+
+See [RESTORE.md in claude-configs](https://github.com/mdeguzis/claude-configs/blob/main/RESTORE.md) for the full team handoff and restore guide.
+
 ## Relationship to Other Wiki Pages
 
 - [[ProtonDB Data Resolution]] -- Documents the plugin-side lookup strategy (mirror -> live-detailed -> live-summary) that consumes the data this pipeline produces.
