@@ -17,11 +17,9 @@ The `?v=` value is the first 8 hex digits of the md5 of the referenced file. Cha
 
 ### Transitive invalidation
 
-A JS file's content includes the `?v=` of its own imports. So when a leaf module changes, its hash changes, which changes the content of every file that imports it, which changes those files' hashes, and so on up the import graph. One edit to a shared helper busts the cache for the whole chain that depends on it, not just the helper.
+A JS file's content includes the `?v=` of its own imports. So when a leaf module changes, the importer's content changes too, which changes the importer's hash, and so on up the import graph. One edit to a shared helper busts the cache for the whole chain that depends on it, not just the helper.
 
-### Known limitation: circular imports
-
-The transitive scheme only settles to stable hashes when imports form a directed acyclic graph. The `js/app/` tree currently has circular imports (`router.js` and the component renderers import each other), so the hashes never reach a fixed point and `make build` re-churns those files on every run. This is tracked in [issue #36](https://github.com/mdeguzis/proton-pulse-web/issues/36). Until it is fixed, expect `js/app/*` `?v=` strings to appear as spurious diffs after `make pre-push`. Commit only the asset files you actually changed.
+This works even with circular imports between modules (e.g. `router.js` and the component renderers in `js/app/`). The hash for each file is computed from its *stripped* content (`?v=` parameters removed before hashing), so a file's hash depends only on its own source code and never on what it imports. The script writes the imports' `?v=` values in a single pass and the result is idempotent. Earlier versions hashed raw bytes, which oscillated forever on a cycle; that is fixed (see [issue #36](https://github.com/mdeguzis/proton-pulse-web/issues/36)).
 
 ## When it runs
 
