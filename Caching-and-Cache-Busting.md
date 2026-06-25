@@ -29,6 +29,72 @@ The transitive scheme only settles to stable hashes when imports form a directed
 - `make pre-push` runs it first, before Jest and the smoke test.
 - The deploy workflow does not regenerate hashes. It ships whatever is committed. Run `make build` (or `make pre-push`) and commit the result before deploying, or the live site references the wrong hashes.
 
+## Service worker image cache
+
+Game cover art (Steam, GOG, Epic header images) is served by a service worker, `sw.js`, so the browse grid paints instantly on repeat visits instead of waiting on dozens of third-party CDN round trips. This is separate from the `?v=` scheme above: cache-bust governs the site's own CSS and JS, the service worker governs cover images.
+
+### What it touches
+
+Only image GET requests (`request.destination === 'image'`). Everything else (HTML, JS, CSS, JSON) passes straight through to the network, untouched, so the `?v=` cache-bust stays the single source of truth for site assets and nothing the service worker does can make the app code go stale.
+
+### Strategy: cache-first with stale-while-revalidate
+
+1. A cached image is served immediately from Cache Storage. No network round trip, so it paints at once (DevTools shows the request served "from ServiceWorker" at 0 ms).
+2. On serve, the worker checks the entry's age. If it is older than the max-age (7 days), it kicks off a quiet background refetch that updates the cache for next time. The user still sees the cached copy instantly; the refresh never blocks paint.
+3. Fresh entries (younger than 7 days) skip the network entirely, so a cover we just fetched is never re-downloaded.
+4. On a cache miss, the worker fetches, caches, and returns the response.
+
+Cover art almost never changes, so this keeps the paint instant while still healing a changed cover within a week.
+
+### Cache shape and eviction
+
+- Cache name: `pp-img-cache-v1`. Bumping the version (to `v2`, etc.) is the manual "flush everything" lever; the `activate` step deletes every cache whose name is not the current one.
+- Capped at 300 entries. Once it exceeds the cap, the oldest entries are trimmed (FIFO), so heavy browsing keeps a rolling window of the most recent covers.
+- The browser can also evict the cache under storage pressure, or the user can clear site data.
+
+There is no time-based purge beyond the 7-day revalidation. Entries live until trimmed by the 300 cap, wiped by a version bump, or evicted by the browser.
+
+### Why timestamps live in IndexedDB
+
+Cover images load no-cors, so their responses are opaque (status 0, headers unreadable). We cannot stamp a "cached at" header on an opaque response, so the per-URL timestamps used by the max-age check live in a small IndexedDB side table (`pp-sw-meta`, store `ts`), keyed by request URL. Entries written before timestamps existed read back as undefined and are treated as stale, so they self-heal on first access.
+
+### Failure handling
+
+If the network fetch throws (offline, blip), the worker serves any cached copy, otherwise it returns `Response.error()` so the existing `<img>` onerror fallback chain (cloudflare -> game-images.json -> hide) still runs. The 404s you may see attributed to the service worker in DevTools are expected: a game whose primary CDN URL does not exist returns 404 through the worker, the image onerror fires, and the fallback resolves the real cover. Steam's CDN sends CORS headers, so those 404s are readable and the `res.ok` check skips caching them; only good responses are stored.
+
+### Registration
+
+Registered from `js/lib/topbar.js` with a plain script tag (no build step). `register('sw.js')` resolves relative to the page, so it works at the production root and under the `/proton-pulse-web-staging/` subpath alike. Scope is the directory the worker is served from, which controls every page on the site.
+
+### Cache hit-rate analytics
+
+The worker counts cache hits and misses for the session. When a page is hidden (`visibilitychange` -> hidden), `topbar.js` queries the worker over a `MessageChannel`, and the worker replies with the counts and resets them so each report is a delta. The page then fires one `sw_cache` event through `window.ppTrack` into the `site_events` table. One aggregate event per session, not one per image.
+
+The admin Analytics tab shows an "Image cache (service worker)" card: overall hit rate, images served from cache, misses, and how many sessions reported. The admin API pulls `sw_cache` events for the selected range and aggregates them client-side (hit rate plus a per-day series), so no Supabase migration was needed.
+
+### Files
+
+| Concern | File |
+|---|---|
+| Worker (cache-first + SWR + max-age + counters) | `sw.js` |
+| Registration + per-session stats report | `js/lib/topbar.js` |
+| Event sink (`ppTrack` -> `site_events`) | `js/lib/analytics.js` |
+| Admin aggregation of `sw_cache` events | `js/admin/api/analytics.js` |
+| Admin "Image cache" card | `js/admin/components/analytics.js` |
+| Deploy listing (root file) | `gh-pages-manifest.txt` |
+
+### How to flush the image cache
+
+Bump `CACHE` in `sw.js` from `pp-img-cache-v1` to the next version and deploy. On activate, the worker deletes the old cache for every visitor. Use this only when covers genuinely need to be re-pulled site-wide; normal cover changes self-heal within the 7-day max-age.
+
+### Verifying it works
+
+1. Load `app.html`, reload, and watch the Network tab show `header.jpg` rows served by "service worker" at 0 ms.
+2. DevTools > Application > Service Workers shows it active; Cache Storage shows `pp-img-cache-v1` filling.
+3. Switch tabs or navigate away to fire the stats report, then open the admin Analytics tab and check the Image cache card (needs a few real sessions to populate).
+
+Tracked in [#98](https://github.com/mdeguzis/proton-pulse-web/issues/98) (cache) and [#103](https://github.com/mdeguzis/proton-pulse-web/issues/103) (analytics).
+
 ## GitHub Pages CDN cache
 
 After a correct deploy, the Pages CDN still holds the previous copy of a file at its edge for a short window, usually seconds to a couple of minutes. Two things follow from that:
@@ -69,4 +135,4 @@ If a user on mobile reports seeing an old version after a confirmed deploy:
 | Regenerate, then test and smoke | `make pre-push` |
 | Verify a deployed file, bypassing the CDN | `curl ".../file?cb=$(date +%s)"` |
 
-Last verified: 2026-06-18.
+Last verified: 2026-06-24.
