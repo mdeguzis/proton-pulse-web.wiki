@@ -10,6 +10,7 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 - [Web Deploy Workflow](Web-Deploy-Workflow) - end-to-end release flow: feature branches, staging, and production; branching and issue rules
 - [Caching and Cache Busting](Caching-and-Cache-Busting) - how `?v=` content hashes invalidate browser and CDN caches, the service worker image cache (cache-first + stale-while-revalidate) with its admin hit-rate analytics, and how to verify a deploy
 - [Data Pipeline](Data-Pipeline) - GitHub Actions CI/CD pipeline that builds and deploys game data
+- [Delisted Detection](Delisted-Detection) - multi-signal detection of Steam apps that have been pulled from the store
 - [API Reference](API-Reference) - Supabase REST endpoints and query shapes used by the site and plugin
 - [Supabase Voting](Supabase-Voting) - voting table schemas, RLS, and TrackedConfig fields
 - [Steam Auth Flow](Steam-Auth-Flow) - Steam sign-in flow used by the static site
