@@ -60,6 +60,12 @@ Status meanings:
 
 The chip is **only** on the game-detail page, not on search result cards or the topbar dropdown.
 
+## ProtonDB-only stub fallback (#122)
+
+Some delisted apps eventually fall out of Steam's `GetAppList` entirely. They are still known to ProtonDB (signal export) and people often still own them via family share or backups. Without a Steam catalog title we cannot stub them through the normal steam_catalog pass.
+
+`generate_search_index` takes a `protondb_signal_titles` argument. After the steam_catalog stub pass, any app id in `protondb_signal_titles` that has not already been emitted gets a row using the ProtonDB-stored title. The same `enrich_search_index_with_delisted` pass then writes column 7 = true if the game-images cache also confirms it. End result: the app is searchable AND flagged when the visitor opens it.
+
 ## What this still does not catch
 
 - **Region-locked apps** behave like delisted from the perspective of a US-based pipeline. Steam will return `success: false` for some regional apps. The store page 302 also fires. We currently flag these as delisted. Acceptable for now -- if a US Steam user cannot buy the game, treating it as delisted is close to correct UX.
