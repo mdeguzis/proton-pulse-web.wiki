@@ -93,6 +93,62 @@ Bump `CACHE` in `sw.js` from `pp-img-cache-v1` to the next version and deploy. O
 
 Tracked in [#98](https://github.com/mdeguzis/proton-pulse-web/issues/98) (cache) and [#103](https://github.com/mdeguzis/proton-pulse-web/issues/103) (analytics).
 
+## Pipeline data files
+
+CSS and JS are hashed at build time by `scripts/cache-bust.sh`. Pipeline-emitted data files (`search-index.json`, `recent-reports.json`, `most_played.json`, etc.) are hashed at pipeline time by `scripts/pipeline/data_versions.py` and the result is written to `data-versions.json` next to the data files.
+
+### Why a separate mechanism
+
+Build-time hashing assumes the file lives in the source tree when the build runs. The pipeline data files are produced by a long-running CI step that runs after the build, so the build cannot see them. We hash them in the same step that produces them and emit a tiny manifest the frontend reads at runtime.
+
+### Manifest shape
+
+```json
+{
+  "search-index.json": "a1b2c3d4",
+  "recent-reports.json": "deadbeef",
+  "most_played.json": "12345678"
+}
+```
+
+Keys are filenames the frontend can fetch. Values are the first 8 hex characters of the SHA-256 of the file contents -- same shape as the JS/CSS `?v=` hashes for visual consistency. Missing files (e.g. a catalog cache that did not run this time) are skipped silently.
+
+### How the frontend uses it
+
+`js/lib/data-url.js` exports an async `dataUrl(name)` helper:
+
+```js
+import { dataUrl } from '../lib/data-url.js?v=...';
+const r = await fetch(await dataUrl('search-index.json'));
+```
+
+The first call fetches `data-versions.json` with `cache: 'no-store'` so the manifest is always fresh. Subsequent calls share the in-flight promise. Once resolved, every data fetch returns `name?v=<hash>`, which the browser and CDN can cache indefinitely. A new pipeline run with new content changes the hash, the URL becomes new, and the browser refetches.
+
+If the manifest is missing or does not have an entry for the file, `dataUrl` falls back to the bare name -- staging without its own pipeline output and one-off files still work.
+
+### Files that route through `dataUrl`
+
+- `search-index.json` -- `js/app/components/search.js`, `js/index/main.js`, `js/profile/components/my-reports.js`
+- `recent-reports.json` -- `js/app/components/home.js`
+- `most_played.json` -- `js/app/components/home.js`, `js/index/main.js`
+- `stats.json` -- `js/stats/main.js`
+
+`js/lib/topbar.js` still fetches `search-index.json` without the helper because it is a classic script and cannot import an ES module synchronously. The topbar dropdown's search results stay cached normally; a small follow-up could wrap it via a global registered from `data-url.js`.
+
+### One round-trip cost
+
+Each page load adds one tiny `data-versions.json` request before the first data fetch. The manifest is a few hundred bytes -- negligible compared to the multi-megabyte data files it indexes. The pay-off is no more stale data after a deploy.
+
+### Files
+
+| Concern | File |
+|---|---|
+| Pipeline manifest writer | `scripts/pipeline/data_versions.py` |
+| Frontend helper | `js/lib/data-url.js` |
+| Tests | `tests/test_data_versions.py` |
+
+Tracked in [#119](https://github.com/mdeguzis/proton-pulse-web/issues/119).
+
 ## GitHub Pages CDN cache
 
 After a correct deploy, the Pages CDN still holds the previous copy of a file at its edge for a short window, usually seconds to a couple of minutes. Two things follow from that:
