@@ -159,7 +159,8 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | File | Script | Purpose |
 |---|---|---|
 | `data/{appId}/` | `finalize.py` | Per-game ProtonDB + Pulse report year-bucket files |
-| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount]` rows for every game in our dataset |
+| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount, appType]` rows. Primary index: real data + Epic/GOG catalogs + Steam stubs filtered to ProtonDB-known apps |
+| `search-index-steam-extended.json` | `finalize.py` | Long-tail Steam catalog stubs not in the primary index (no ProtonDB gate). Lazy-loaded by the grouped search page only. See [Extended Steam Index](#extended-steam-index) |
 | `recent-reports.json` | `finalize.py` | Top 100 games sorted by most recent report timestamp |
 | `most_played.json` | `most_played.py` | Steam's current top charts with ProtonDB tier, rated + unrated + catalog-only buckets |
 | `steam-catalog.json` | `most_played.py` | `{ appId: name }` for Steam chart games with no ProtonDB data (see below) |
@@ -182,6 +183,14 @@ The frontend uses `steam-catalog.json` in two ways:
 - Game page: when no reports exist and the search-index has no entry, `steam-catalog.json` is fetched as a title fallback so a proper stub page is shown (with a submit CTA) instead of the generic "not in our mirror" error.
 
 `game_images.py` treats all IDs in `steam-catalog.json` as hot, meaning their header images are always probed on each run instead of waiting for the backlog queue.
+
+### Extended Steam Index
+
+The primary `search-index.json` includes Steam catalog stubs only for apps that ProtonDB knows about (its curated `compatibility_report_with_games.json` signal plus our probe cache). That gate keeps the file small but hides real Steam games that have ProtonDB reports yet are not in the curated signal. Issue #134 hit this with "Thank You For Your Application" (app 2881370).
+
+To close that gap, `generate_extended_steam_index` writes a companion file at the end of finalize: every Steam catalog entry that is not already in the primary index, with no ProtonDB gate. Same row shape as the primary so the frontend can reuse the same render helper.
+
+The frontend loads it lazily. The grouped search results page (`renderSearchPage`, hit by pressing Enter on a query) calls `loadExtendedSteamIndex()` alongside `loadSearchIndex()` and merges matches deduped by `appId`. The instant dropdown (`onSearchInput`) stays primary-only so typing never triggers a multi-megabyte fetch.
 
 ## Automated Backups
 
