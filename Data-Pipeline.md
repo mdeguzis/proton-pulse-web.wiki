@@ -73,6 +73,17 @@ ProtonDB records continue to dedupe by `timestamp` (handled in `process.py`, unc
 
 Pulse rows are bucketed by year using `created_at`. A submission from 2025-03-14 lands in `data/{appId}/2025.json`. Years are extracted from the ISO timestamp via `datetime.fromisoformat()` in UTC.
 
+### From report to search rating
+
+A Pulse report can land on a game that has no ProtonDB data at all. That game starts life as an extended Steam stub (`No Rating`, zero counts). The rating fills in on the next pipeline run through a fixed chain of steps in `finalize_output()`:
+
+1. `merge_pulse_into_data_dir()` runs first and creates `data/{appId}/{year}.json` from the Supabase row, even if the app had no directory before.
+2. `derive_index_keys_from_disk()` walks `data/` and picks up that new directory, so the generators see the app this run instead of only the apps reprocessed from ProtonDB.
+3. `generate_search_index()` calls `_compute_game_summary()`, which averages the per-report scores (a single PLATINUM report scores 1.0, mapping to the platinum tier) and emits the app into the primary `search-index.json` with `pulseCount` set.
+4. Because the app is now in the primary index, `generate_extended_steam_index` skips it, so the old `No Rating` stub drops out and the frontend dedup shows the real tier.
+
+So a freshly submitted report shows `No Rating` until the next "Build Site Data" run, then appears with its computed tier. No manual step is involved. The tier math matches the [Scoring Algorithm](Scoring-Algorithm) page.
+
 ### Backfill safety
 
 The merge function backfills `source: "protondb"` on any legacy untagged ProtonDB records it encounters in the same file. So after one full pipeline run, every record in every year file is self-describing.
@@ -191,6 +202,8 @@ The primary `search-index.json` includes Steam catalog stubs only for apps that 
 To close that gap, `generate_extended_steam_index` writes a companion file at the end of finalize: every Steam catalog entry that is not already in the primary index, with no ProtonDB gate. Same row shape as the primary so the frontend can reuse the same render helper.
 
 The frontend loads it lazily. The grouped search results page (`renderSearchPage`, hit by pressing Enter on a query) calls `loadExtendedSteamIndex()` alongside `loadSearchIndex()` and merges matches deduped by `appId`. The instant dropdown (`onSearchInput`) stays primary-only so typing never triggers a multi-megabyte fetch.
+
+Header images for these stubs are handled by the backlog drain, not an upfront fetch. Most extended apps render fine because the frontend card tries the standard Steam CDN `header.jpg` path client-side first, with no pipeline involvement. Only the minority whose standard path 404s need a hashed URL stored in `game-images.json`. `game_images.py` reads `search-index-steam-extended.json` and appends its uncached IDs to the tail of the backlog (`_extended_steam_ids`), behind apps that have real reports. The same `PROBE_CAP` per run bounds the work, so the long tail trickles in over many runs rather than probing 140k IDs at once and tripping Steam rate limits. Until an extended app gets probed, a hashed-path game shows no image (for example app 3761210).
 
 ## Automated Backups
 
