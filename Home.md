@@ -15,5 +15,6 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 - [Supabase Voting](Supabase-Voting) - voting table schemas, RLS, and TrackedConfig fields
 - [Steam Auth Flow](Steam-Auth-Flow) - Steam sign-in flow used by the static site
 - [Content Moderation](Content-Moderation) - automated moderation pipeline, admin roles, and flagged report handling
+- [Report Notes Formatting](Report-Notes-Formatting) - inline macros (spoiler tags) supported in report notes
 - [Design Palette](Design-Palette) - color palette, typography, and UI component reference
 - [Site Design Principles](Site-Design-Principles) - layout/grouping rules: cards, subheads, highlight banners
