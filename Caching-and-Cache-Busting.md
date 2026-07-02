@@ -189,4 +189,4 @@ If a user on mobile reports seeing an old version after a confirmed deploy:
 | Regenerate, then test and smoke | `make pre-push` |
 | Verify a deployed file, bypassing the CDN | `curl ".../file?cb=$(date +%s)"` |
 
-Last verified: 2026-06-24.
+Last verified: 2026-07-02.
