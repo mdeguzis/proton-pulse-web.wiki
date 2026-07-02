@@ -59,11 +59,28 @@ Steam header images live at multiple CDNs. The frontend walks the chain on 404 (
 1. `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/<id>/header.jpg` — canonical.
 2. `https://cdn.cloudflare.steamstatic.com/steam/apps/<id>/header.jpg` — fallback CDN.
 3. **Hashed URL** from `game-images.json` — the pipeline finds the current asset hash via appdetails (`data.header_image`) when the canonical path 404s and stores the hashed URL there. Format: `.../steam/apps/<id>/<sha>/header.jpg`.
-4. Hidden if all three fail.
+4. **SteamGridDB URL** from `game-images.json` — the pipeline falls through to SGDB when the standard CDN 404s AND appdetails has no header (usually delisted / freshly-missing apps). Community-contributed artwork; requires `SGDB_API_KEY` set. See the SGDB section below.
+5. Hidden if all four fail.
 
 ### Web scrape fallback
 
 For apps behind an age gate (18+) where the JSON API returns `success: false`, `common.py::_scrape_steam_store_title` fetches `https://store.steampowered.com/app/<id>` with the `wants_mature_content=1` cookie and greps `apphub_AppName` for the title.
+
+## SteamGridDB (fallback tier)
+
+Community-contributed artwork DB. Used as the **last-resort fallback** — only when Steam's own APIs (standard CDN + appdetails) yield no header URL for a given appId. Prevents wasting SGDB rate limit (500 req/hour free tier) on apps Steam already covers.
+
+- API base: `https://www.steamgriddb.com/api/v2`
+- Auth: `Authorization: Bearer <SGDB_API_KEY>` on every request
+- Key setup: get one at https://www.steamgriddb.com/profile/preferences/api. Set as `SGDB_API_KEY` in:
+  - GitHub Actions secrets (pipeline: `game_images.py`)
+  - Supabase edge function secrets (admin interactive refetch: `image-refetch`)
+- Endpoints used:
+  - `GET /games/steam/<appid>` → `{ data: { id } }` — maps a Steam appid to SGDB's internal game id
+  - `GET /grids/game/<game_id>?dimensions=460x215&types=static` → `{ data: [{ url, mime, ... }] }`. We ask for header-shaped static grids only (460x215 matches Steam's header ratio; static excludes animated). Prefer PNG over JPG.
+- Pipeline behavior: on fallback trigger, `_fetch_sgdb_header(app_id)` returns the top-voted URL (PNG-preferred), which then goes through `_url_is_ok` verification before landing in `game-images.json` with `status='sgdb'`.
+- Silent on any failure: no API key, HTTP error, empty result, or 404 on the returned URL all fall through to `status='missing'` (same behaviour as before SGDB was wired).
+- Non-Steam (GOG / Epic) SGDB integration is **not** in the pipeline yet — SGDB doesn't have first-class id lookup for those stores; needs a title-search path. Tracked as follow-up.
 
 ## GOG
 
