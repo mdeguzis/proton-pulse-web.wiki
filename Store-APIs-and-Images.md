@@ -28,6 +28,30 @@ Trust Steam's developer self-flagging: genuine adult titles (porn / hentai / VNs
 
 Constant lives in `scripts/pipeline/common.py::ADULT_DESCRIPTOR_IDS`. Adding a new ID is a conscious edit; drop the test in `tests/test_content_descriptors.py` too.
 
+**Storefront tags vs content descriptors — do NOT confuse them.** The Steam store page's Tags row ("Sexual Content", "Nudity", "Visual Novel") is user-curated community tagging. Content descriptors are a separate developer-set field returned via `content_descriptors.ids` in the appdetails JSON. Our filter uses **only descriptors**. A game with the "Sexual Content" tag but no descriptor 3/4 will not be filtered (correctly — mainstream games commonly carry that tag).
+
+### `filters=basic` gotcha — STRIPS content_descriptors
+
+Steam's appdetails endpoint accepts a `filters` query parameter to trim the response. **`filters=basic` removes `content_descriptors` from the payload.** Any code path that needs the adult flag MUST call appdetails WITHOUT `filters=basic`:
+
+- ✅ `common.py::STEAM_APP_DETAILS_URL` (no filter) — used by `fetch_steam_content_descriptors`. Correct.
+- ⚠️ `game_images.py::STEAM_APPDETAILS_URL` (has `filters=basic`) — only used for `header_image` extraction. Do NOT reuse this URL if you need descriptors.
+
+If the pipeline flips this by accident, every game silently ends up with `adult: false` because `content_descriptors` is `None` in the response. Caught this bug in prod on 2026-07-02 for Naughty Chat and 15k+ catalog stubs.
+
+### Which entries get descriptor-checked
+
+Not every search-index row hits appdetails. Cost tradeoff:
+
+| Entry type | Descriptor check? | Notes |
+|------------|--------------------|-------|
+| Steam game with local reports | Always | ~16k API calls first run; cached 30d after that |
+| Steam catalog stub (no reports) with adult-hint title | Yes | Only ~58 of 15k stubs match the regex `(naughty\|hentai\|nsfw\|adult\|erotic\|sexy\|xxx\|nude\|nudity\|lewd\|kinky\|18\+\|sensual\|waifu\|ecchi\|yuri\|yaoi\|bimbo)` |
+| Steam catalog stub without adult-hint title | Skipped | Row still gets `adult: false` in a 9-column shape so the frontend never sees `N/A` |
+| GOG / Epic (any) | Skipped | No public no-auth API returns Steam-equivalent descriptors for those stores. Falls back to admin curation (#173) |
+
+The hint-regex approach is a heuristic — some genuine adult games with innocuous titles will still slip through. `Store-APIs-and-Images.md` and `common.py` must stay in sync when the regex changes. Full-catalog enrichment is the long-term fix, tracked in issue #176.
+
 ### Header image URL chain
 
 Steam header images live at multiple CDNs. The frontend walks the chain on 404 (see `js/app/lib/steam-img.js`):
