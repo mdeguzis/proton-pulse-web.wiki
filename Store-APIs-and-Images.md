@@ -58,9 +58,28 @@ Steam header images live at multiple CDNs. The frontend walks the chain on 404 (
 
 1. `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/<id>/header.jpg` — canonical.
 2. `https://cdn.cloudflare.steamstatic.com/steam/apps/<id>/header.jpg` — fallback CDN.
-3. **Hashed URL** from `game-images.json` — the pipeline finds the current asset hash via appdetails (`data.header_image`) when the canonical path 404s and stores the hashed URL there. Format: `.../steam/apps/<id>/<sha>/header.jpg`.
-4. **SteamGridDB URL** from `game-images.json` — the pipeline falls through to SGDB when the standard CDN 404s AND appdetails has no header (usually delisted / freshly-missing apps). Community-contributed artwork; requires `SGDB_API_KEY` set. See the SGDB section below.
-5. Hidden if all four fail.
+3. **Admin override** URL from `game-images.json` — the pipeline seeds this from the `box_art_overrides` Supabase table before probing. Admin sets these via the Box Art Manager (Set URL / Upload buttons). Overrides beat every other source and survive every pipeline rerun. See "Admin overrides" section below.
+4. **Hashed URL** from `game-images.json` — the pipeline finds the current asset hash via appdetails (`data.header_image`) when the canonical path 404s and stores the hashed URL there. Format: `.../steam/apps/<id>/<sha>/header.jpg`.
+5. **SteamGridDB URL** from `game-images.json` — the pipeline falls through to SGDB when the standard CDN 404s AND appdetails has no header (usually delisted / freshly-missing apps). Community-contributed artwork; requires `SGDB_API_KEY` set. See the SGDB section below.
+6. Hidden if all five fail.
+
+### Admin overrides
+
+Supabase table `box_art_overrides` (`app_id`, `image_url`, `source`, `set_by`, `created_at`, `updated_at`) stores admin-curated header URLs. Two write paths, both gated on the `manage_box_art` permission:
+
+- **Set URL** — admin pastes a URL; the edge function HEAD-probes it before writing so broken URLs never land in the table.
+- **Upload** — admin picks a PNG/JPG/WebP up to 2 MB; the edge function uploads to the `boxart` Supabase Storage bucket (public read) and writes the resulting public URL into the table.
+- **Clear** — deletes the row AND any bytes under `boxart/<app_id>.<ext>`.
+
+Pipeline behaviour (`scripts/pipeline/game_images.py`):
+- `_fetch_admin_overrides()` pulls all rows from `/rest/v1/box_art_overrides` at the start of `build_game_images()`, using `SUPABASE_URL` + `SUPABASE_ANON_KEY` (RLS grants SELECT to anon).
+- Each override seeds the cache with `status='override'` **before** any probing, and the override app IDs are excluded from hot / backlog / extended-stub probe lists so we never overwrite an admin choice.
+- The frontend export (`game-images.json`) includes override URLs first, then hashed, then SGDB.
+
+Endpoints on the shared edge function `image-refetch`:
+- `POST source=set_override {app_id, url}` — insert/update the row (JWT + `manage_box_art` required)
+- `POST source=upload_override` multipart with `app_id` + `file` (JWT + `manage_box_art` required)
+- `POST source=clear_override {app_id}` — delete the row and any bytes in the bucket (JWT + `manage_box_art` required)
 
 ### Web scrape fallback
 
