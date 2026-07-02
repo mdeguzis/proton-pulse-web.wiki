@@ -14,15 +14,17 @@ How the pipeline and the web app fetch game data and header images from each sup
 
 ### Content descriptor IDs (adult filter)
 
-Steam publishes numeric descriptor IDs on each app. The adult filter treats **1, 3, 4** as adult:
+Steam publishes numeric descriptor IDs on each app. The adult filter treats **3 and 4** as adult:
 
 | ID | Meaning | Filtered? |
 |----|---------|-----------|
-| 1  | Some Nudity or Sexual Content | Yes |
+| 1  | Some Nudity or Sexual Content | No (too broad — BG3, Cyberpunk 2077, Rust, GTA V) |
 | 2  | Frequent Violence or Gore | No (most action games) |
 | 3  | Adult Only Sexual Content | Yes |
 | 4  | Frequent Nudity or Sexual Content | Yes |
 | 5  | General Mature Content | No (CS2, DBD, Rust — mainstream M-rated) |
+
+Trust Steam's developer self-flagging: genuine adult titles (porn / hentai / VNs) carry ID 3 or 4. Mainstream M-rated games only get 1, 2, or 5.
 
 Constant lives in `scripts/pipeline/common.py::ADULT_DESCRIPTOR_IDS`. Adding a new ID is a conscious edit; drop the test in `tests/test_content_descriptors.py` too.
 
