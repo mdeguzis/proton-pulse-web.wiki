@@ -39,6 +39,27 @@ Steam's appdetails endpoint accepts a `filters` query parameter to trim the resp
 
 If the pipeline flips this by accident, every game silently ends up with `adult: false` because `content_descriptors` is `None` in the response. Caught this bug in prod on 2026-07-02 for Naughty Chat and 15k+ catalog stubs.
 
+### Cache poisoning on rate-limited fetches (#185)
+
+A second, separate failure mode. Steam's appdetails is aggressively rate-limited (HTTP 429). The old caching wrote an empty descriptor list to `.cache/steam-content-descriptors-cache.json` on ANY non-success, including a throttled/failed fetch, and kept it for the full 30-day TTL. A single 429 during a run therefore locked a real adult game as `adult: false` for a month.
+
+Concrete case: Naughty Chat (app `3580330`). Its appdetails returns
+
+```json
+"content_descriptors": { "ids": [1, 3, 4, 5], "notes": "sexting, nudity or sexual content, general mature content, sexual acts." }
+```
+
+3 and 4 are both in `ADULT_DESCRIPTOR_IDS`, so it should be flagged — but a throttled fetch had cached `[]`.
+
+Fix in `common.py::fetch_steam_content_descriptors`:
+
+- A network error / 429 is NOT cached at all — the next run retries instead of poisoning the entry.
+- `success:false` is cached with a short negative TTL (`STEAM_DESCRIPTORS_NEGATIVE_TTL_SECONDS`, 3 days) since it can be a transient rate-limit response, not a removed app.
+- `success:true` (even with an empty id list) is a definitive result, cached for the full 30 days with an `ok: true` flag.
+- Legacy entries with no `ok` flag: a non-empty list is treated as confirmed (keep 30d); an empty list is a suspect false negative and gets the short TTL so it re-fetches and self-heals.
+
+The stale prod data heals on the next full pipeline run after the fix ships. Tests: `tests/test_content_descriptors.py`.
+
 ### Which entries get descriptor-checked
 
 Not every search-index row hits appdetails. Cost tradeoff:
