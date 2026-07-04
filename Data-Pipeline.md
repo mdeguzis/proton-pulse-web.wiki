@@ -30,9 +30,10 @@ Outputs: `probe-input` artifact (data files + `pipeline-state.json`) and the chu
 Runs the ProtonDB summary probe in sequential chunks (`max-parallel: 1`). Each chunk:
 
 - Restores the pipeline cache (`.cache/protondb-summary-probe-cache.json`)
-- Probes a slice of app IDs against ProtonDB's summary API
+- **Idempotent skip check** (`scripts/probe-idempotent-check.sh`, #171 Phase 4) -- hashes the current cache file and compares against this chunk's stored `input_sha` in the manifest. Match = state hasn't drifted since last successful run, so probe would find nothing new. Emits `skip=true` and the probe step gates itself off. Warm reruns become near-instant.
+- Probes a slice of app IDs against ProtonDB's summary API (skipped if idempotent check fired)
 - Saves the updated cache under a fresh cache key
-- **Persists a durable snapshot** (`scripts/persist-chunk-state.sh`) to `gh-pages/.pipeline-state/chunks/chunk-NN.json.gz` plus a `manifest.json` entry (status, `input_sha`, `completed_at`, `run_id`). Runs on `if: always()` so a stalled chunk still records whatever it wrote before dying. Push loop retries up to 3 times with jittered backoff for cross-run contention.
+- **Persists a durable snapshot** (`scripts/persist-chunk-state.sh`) to `gh-pages/.pipeline-state/chunks/chunk-NN.json.gz` plus a `manifest.json` entry (status, `app_count`, `input_sha`, `completed_at`, `run_id`, `run_attempt`). Runs on `if: always()` so a stalled chunk still records whatever it wrote before dying. Push loop retries up to 3 times with jittered backoff for cross-run contention. Skipped when the idempotent check fired (nothing to persist).
 
 Skipped entirely when `chunk_count == 0` (all apps already cached).
 
