@@ -32,10 +32,24 @@ Runs the ProtonDB summary probe in sequential chunks (`max-parallel: 1`). Each c
 - Restores the pipeline cache (`.cache/protondb-summary-probe-cache.json`)
 - Probes a slice of app IDs against ProtonDB's summary API
 - Saves the updated cache under a fresh cache key
-
-The chunked design with cache checkpoints means an interrupted multi-hour run can resume from the latest completed chunk instead of restarting.
+- **Persists a durable snapshot** (`scripts/persist-chunk-state.sh`) to `gh-pages/.pipeline-state/chunks/chunk-NN.json.gz` plus a `manifest.json` entry (status, `input_sha`, `completed_at`, `run_id`). Runs on `if: always()` so a stalled chunk still records whatever it wrote before dying. Push loop retries up to 3 times with jittered backoff for cross-run contention.
 
 Skipped entirely when `chunk_count == 0` (all apps already cached).
+
+### Durable chunk state (#171)
+
+The chunk-snapshot layout on `gh-pages`:
+
+```
+.pipeline-state/
+  manifest.json           { updated_at, chunks: {"01": {status, app_count, input_sha, completed_at, run_id, run_attempt}, ...} }
+  chunks/
+    chunk-01.json.gz      full probe cache after chunk 01 ran
+    chunk-02.json.gz      full probe cache after chunk 02 ran (contains chunk 01's data too)
+    ...
+```
+
+Each snapshot is the FULL cache state after that chunk, not a delta, so recovery only needs the highest-numbered file. Finalize (Stage 3) verifies the manifest against `expected_matrix` (the full plan) and aborts loud with `chunk NN missing since T` if a gap is found -- surfaces runner-starvation incidents at the right layer instead of silently finalizing on stale data.
 
 ### Stage 3 -- `finalize`
 
@@ -118,6 +132,23 @@ Each stage saves its cache under a unique key (`build`, `chunk-N`, `final`) so t
 | `PROTONDB_PROBE_LIMIT` | `5000` | Max apps to probe per chunk |
 | `PROTONDB_PROBE_BACKFILL_LIMIT` | `0` (unlimited) | Max apps to backfill from probe discoveries |
 | `PROTONDB_PROBE_LOG_EVERY` | `100` | Log progress every N apps during probe |
+
+## Dispatch modes
+
+`update-data.yml` exposes several `workflow_dispatch` inputs so a manual run can target a specific slice of the pipeline. Regular scheduled runs use all defaults and run the full stack.
+
+| Input | Make target | What it does |
+|---|---|---|
+| (none, defaults) | `make gh-run` | Full pipeline. Build -> probe-chunks -> finalize, deploys to prod. |
+| `pages_only=true` | `make gh-pages-only` | Skips the pipeline entirely, republishes only the HTML/JS/CSS shell + static assets against current gh-pages data. Used after a UI-only change is confirmed on staging. |
+| `staging_only=true` | `make gh-staging` | Deploys shell files to the staging repo (`proton-pulse-web-staging`). No pipeline run, no prod push. |
+| `staging_with_pipeline=true` | `make gh-staging-pipeline` | Full pipeline but deploys data + shell to the staging repo instead of prod. Slow (30+ min). Use when a pipeline-data change needs end-to-end verification before promotion (#117). |
+| `backfill_app_ids=<comma list>` | `make gh-backfill-apps ...` | Fetches specific app IDs into a small backfill artifact, publishes them. Skips the full pipeline. |
+| `coverage_backfill_issue_type=...` | `make gh-coverage-backfill ...` | Runs the coverage-issue backfill script for one class of missing data (no-titles / bad-app-id / no-protondb-data). |
+| `resume=true` | `make gh-resume` | Reads `gh-pages/.pipeline-state/manifest.json`, subtracts completed chunks from the chunk matrix, and re-runs only the missing ones. Rescue path after a partial run (e.g. chunk 8 stalled while 1-7 + 9-10 completed -> new dispatch runs just `[08]`). Finalize verifies the full `expected_matrix` afterwards (#171 Phase 3). |
+| `finalize_only=true` | `make gh-finalize-only` | Skips build + probe-chunks entirely, re-runs only finalize against whatever state is currently in `gh-pages/.pipeline-state/`. Use after a finalize-side bug fix when the probe cache is fine (#171 Phase 3). |
+
+Only one non-default mode should be set per dispatch. The gates in the workflow enforce this: e.g. `resume` and `finalize_only` are mutually exclusive with `staging_only`, `staging_with_pipeline`, `backfill_app_ids`, and `coverage_backfill_issue_type`.
 
 ## Resolved: probe-backfill Re-fetching All Apps
 
