@@ -53,10 +53,11 @@ Each snapshot is the FULL cache state after that chunk, not a delta, so recovery
 
 ### Stage 3 -- `finalize`
 
-1. **Backfill Probe Discoveries** -- Apps the probe found on ProtonDB but missing from local data get their live detailed reports fetched and written to year-bucket files.
-2. **Merge Pulse Reports** -- Pulls user-submitted configs from Supabase (`user_configs` table) and merges them into the same year-bucket files alongside ProtonDB data. See [Pulse Report Merge](#pulse-report-merge) below.
-3. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page.
-4. **Deploy** -- Force-pushes an orphan `gh-pages` branch with the full dataset plus static web app files.
+1. **Restore chunk state from gh-pages** (`scripts/restore-chunk-state.sh`) -- Reads `.pipeline-state/manifest.json`, verifies every chunk in `expected_matrix` (the full plan from Stage 1) is present and completed, then gunzips the highest-numbered snapshot into `.cache/protondb-summary-probe-cache.json`. Aborts loud with `chunk NN missing since T` if a gap is found so runner-starvation incidents surface here instead of finalizing on stale data. See #171 Phase 2.
+2. **Backfill Probe Discoveries** -- Apps the probe found on ProtonDB but missing from local data get their live detailed reports fetched and written to year-bucket files.
+3. **Merge Pulse Reports** -- Pulls user-submitted configs from Supabase (`user_configs` table) and merges them into the same year-bucket files alongside ProtonDB data. See [Pulse Report Merge](#pulse-report-merge) below.
+4. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page.
+5. **Deploy** -- Force-pushes an orphan `gh-pages` branch with the full dataset plus static web app files.
 
 ## Pulse Report Merge
 
