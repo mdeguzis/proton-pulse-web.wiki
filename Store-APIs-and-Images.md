@@ -67,11 +67,11 @@ Not every search-index row hits appdetails. Cost tradeoff:
 | Entry type | Descriptor check? | Notes |
 |------------|--------------------|-------|
 | Steam game with local reports | Always | ~16k API calls first run; cached 30d after that |
-| Steam catalog stub (no reports) with adult-hint title | Yes | Only ~58 of 15k stubs match the regex `(naughty\|hentai\|nsfw\|adult\|erotic\|sexy\|xxx\|nude\|nudity\|lewd\|kinky\|18\+\|sensual\|waifu\|ecchi\|yuri\|yaoi\|bimbo)` |
-| Steam catalog stub without adult-hint title | Skipped | Row still gets `adult: false` in a 9-column shape so the frontend never sees `N/A` |
-| GOG / Epic (any) | Skipped | No public no-auth API returns Steam-equivalent descriptors for those stores. Falls back to admin curation (#173) |
+| Steam catalog stub (no reports) with adult-hint title | Yes | Only ~58 of 15k stubs match the regex `(naughty\|hentai\|nsfw\|adult\|erotic\|sexy\|xxx\|nude\|nudity\|lewd\|kinky\|18\+\|sensual\|waifu\|ecchi\|yuri\|yaoi\|bimbo)`. Force-refreshes to heal poisoned cache entries (#185). |
+| Extended-index stub (no reports, no hint) | **Gradual** (#176) | Cached entries are used for free. Uncached stubs get descriptor-checked up to `PIPELINE_STUB_ADULT_ENRICH_BUDGET` per run (default 500 -- roughly 12 min at Steam's throttle). ~30 runs covers all ~15k stubs. Stable numeric-app_id sort order so the sequence is deterministic across runs. Extended index is 9-column shape ([id, title, tier, pdb, pulse, appType, releaseYear, delisted, adult]) so the frontend adult filter works uniformly. |
+| GOG / Epic (any) | Skipped | No public no-auth API returns Steam-equivalent descriptors for those stores. Falls back to admin curation (#173). |
 
-The hint-regex approach is a heuristic — some genuine adult games with innocuous titles will still slip through. `Store-APIs-and-Images.md` and `common.py` must stay in sync when the regex changes. Full-catalog enrichment is the long-term fix, tracked in issue #176.
+`is_adult_app_cached(app_id)` in `common.py` is the read-only variant used by the extended-index enrichment path: returns `None` on cache miss so the caller can decide whether to spend the per-run budget. Stale negatives (past the short TTL) are treated as misses to self-heal poisoned entries (#185). Full-catalog enrichment (#176) shipped as gradual pass; expand the hint regex when new false-negatives surface between full-cache cycles.
 
 ### Header image URL chain
 
