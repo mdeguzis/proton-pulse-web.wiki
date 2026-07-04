@@ -210,6 +210,7 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `steam-catalog.json` | `most_played.py` | `{ appId: name }` for Steam chart games with no ProtonDB data (see below) |
 | `game-images.json` | `game_images.py` | `{ appId: url }` for games where the standard CDN header URL 404s (hashed paths) |
 | `game-images-cache.json` | `game_images.py` | Unified probe cache tracking status + probed date per app ID |
+| `release-years-cache.json` | `release_years.py` | `{ appId: year }` cache for Steam apps whose titles collide with another game's. Release dates never change, so this accumulates over time (#109 committed to gh-pages so the 200/run probe cap isn't burned from scratch on every run). |
 | `stats.json` | `stats.py` | Aggregate counts for the /stats page |
 
 ### Steam Catalog Stub Pages
