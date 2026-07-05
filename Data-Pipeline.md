@@ -17,6 +17,42 @@ Compute probe plan                                   Build indexes
                                                      Deploy to gh-pages
 ```
 
+### Dispatch modes
+
+The same three jobs run in different subsets depending on which mode fired the dispatch. This is what lets `staging_with_finalize` do a schema-shape verification in ~5 min instead of ~30.
+
+```mermaid
+flowchart LR
+    subgraph B[Stage 1: build]
+        B1[dump processing +<br/>backfill + chunk plan]
+    end
+    subgraph P[Stage 2: probe-chunks]
+        P1[ProtonDB probe<br/>parallel chunks<br/>persist to gh-pages]
+    end
+    subgraph F[Stage 3: finalize]
+        F1[restore chunk state<br/>from gh-pages] --> F2[probe backfill]
+        F2 --> F3[finalize.py<br/>build indexes]
+        F3 --> F4[stats + hardware]
+        F4 --> F5{deploy target}
+        F5 -- default --> F6[push to origin/gh-pages<br/>prod]
+        F5 -- staging_with_pipeline<br/>or staging_with_finalize --> F7[push to staging repo<br/>gh-pages]
+    end
+    Full[gh-run<br/>full pipeline] --> B --> P --> F
+    Resume[gh-resume<br/>rescue partial] --> B
+    Finalize[gh-finalize-only] --> F
+    StagingShell[gh-staging<br/>shell only] -.-> Shell[staging-preview job<br/>no data write]
+    StagingFull[gh-staging-pipeline] --> B
+    StagingFast[gh-staging-finalize] --> F
+    style Full fill:#1e3a5f,color:#fff
+    style StagingFast fill:#0f5132,color:#fff
+    style StagingFull fill:#664d03,color:#fff
+    style Resume fill:#155e75,color:#fff
+    style Finalize fill:#155e75,color:#fff
+    style StagingShell fill:#495057,color:#fff
+```
+
+The finalize job branches on the deploy target: prod runs by default, the staging repo receives the push when either `staging_with_pipeline` or `staging_with_finalize` is on. This is a hard mutual exclusion in the workflow gates, tested by `tests/test_staging_workflow_gates.py`. Missing either check is the exact bug that once force-pushed prod's frontend over a staging preview.
+
 ### Stage 1 -- `build`
 
 1. **Process Official Reports** -- Parses the [bdefore/protondb-data](https://github.com/bdefore/protondb-data) monthly dump into `data/{appId}/{year}.json` year-bucket files.

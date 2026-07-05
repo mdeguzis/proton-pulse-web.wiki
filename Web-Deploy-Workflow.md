@@ -14,6 +14,7 @@ This page covers the end-to-end release process for [proton-pulse-web](https://g
 - [Step 5: open a PR and merge to main](#step-5-open-a-pr-and-merge-to-main)
 - [Step 6: promote to production](#step-6-promote-to-production)
 - [Full pipeline deploy](#full-pipeline-deploy)
+- [Staging deploy paths (pick the smallest one that fits)](#staging-deploy-paths-pick-the-smallest-one-that-fits)
 - [CI workflows](#ci-workflows)
 - [Skipping staging](#skipping-staging)
 - [Emergency overrides](#emergency-overrides)
@@ -208,6 +209,35 @@ make gh-run
 ```
 
 This runs the full data pipeline (Steam catalog fetch, ProtonDB probe, finalize, search index) and then deploys to production. It also requires the staging site to be in sync with `origin/staging`.
+
+---
+
+## Staging deploy paths (pick the smallest one that fits)
+
+Staging has three deploy targets. Pick the smallest one that actually exercises the change so verification stays fast.
+
+```mermaid
+flowchart TD
+    A[Change on staging] --> B{Touches JS / CSS / HTML only?}
+    B -- yes --> C[make gh-staging<br/>~2 min<br/>shell only, staging reads prod data]
+    B -- no --> D{Touches finalize.py or<br/>search-index / recent-reports /<br/>stats / most_played shape only?}
+    D -- yes --> E[make gh-staging-finalize<br/>~5 min<br/>skip probe + build,<br/>restore prod chunk state,<br/>rerun finalize + stats,<br/>push to staging repo]
+    D -- no --> F[make gh-staging-pipeline<br/>~30 min<br/>full pipeline against staging,<br/>push to staging repo]
+    C --> G[Verify at staging URL]
+    E --> G
+    F --> G
+    G --> H{Looks right?}
+    H -- yes --> I[Open PR staging to main]
+    H -- no --> A
+```
+
+Rules for picking:
+
+- If the change is UI-only, `gh-staging` is enough. Staging falls back to prod data through `fetchDataWithProdFallback`, so cards render exactly as they will on prod.
+- If the change adds or renames a field in a pipeline JSON output (search-index column, recent-reports field, stats bucket), `gh-staging-finalize` regenerates the affected files against prod chunk state. This is the right target for schema-only shape changes.
+- Reach for `gh-staging-pipeline` only when the change needs fresh probe data (new backfill logic, changed probe cadence, a new signal source).
+
+The `staging_with_finalize` mode reuses the sharded chunk state saved to `gh-pages/.pipeline-state/` (see [Data-Pipeline](Data-Pipeline)). No probing happens on this path, which is why it lands in about the wall time of a normal finalize step.
 
 ---
 
