@@ -330,6 +330,33 @@ Sample size boost reference:
 
 ---
 
+## Compatibility trend
+
+The game page shows a short "Compatibility is improving / stable / declining" line, and the per-game stats page shows the same direction with a bar chart. Both read from one helper, `computeCompatTrend` in `js/lib/scoring/gameStats.js`, so they never disagree.
+
+The trend compares two time windows of reports:
+
+- Recent: newer than 90 days (`RECENT_DAYS`).
+- Prior: 90 to 270 days old (`PRIOR_WINDOW_DAYS`). Reports older than 270 days are excluded so a years-old rating cannot skew the baseline.
+
+It is based on the share of playable reports, not an average of tier numbers. Playable means platinum, gold, or silver (`POSITIVE_TIERS`); bronze and borked are the problem outcomes. For each window it computes `playable / total`, then takes the difference:
+
+```
+delta = recentPlayableShare - priorPlayableShare
+delta >= +0.15  ->  improving
+delta <= -0.15  ->  declining
+otherwise       ->  stable
+```
+
+Two guards keep this honest:
+
+- A minimum of 5 reports is required in each window. If either window has fewer, the direction is `insufficient`: the game page shows no trend line and the stats page says there is not enough data. This stops a tiny baseline (for example two old reports) from producing a confident verdict.
+- Because the signal is the playable share, a drift between two playable tiers (platinum to gold, or gold to silver) does not register as a decline. Only a real change in how often the game is playable moves the direction. A game that is overwhelmingly gold and platinum with a couple of borked reports reads as stable, not declining.
+
+The threshold (0.15) and minimum bucket size (5) are the defaults of `computeCompatTrend` and can be overridden by callers.
+
+---
+
 ## GPU tier buckets
 
 Reports are split into three buckets before display:
