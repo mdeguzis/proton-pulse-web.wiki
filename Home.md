@@ -12,6 +12,7 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 - [Data Pipeline](Data-Pipeline) - GitHub Actions CI/CD pipeline that builds and deploys game data
 - [Store APIs and Images](Store-APIs-and-Images) - Steam / GOG / Epic API endpoints, header image URL chains, content descriptors for the adult filter, and the store URL parser
 - [Delisted Detection](Delisted-Detection) - multi-signal detection of Steam apps that have been pulled from the store
+- [Steam Library and Drafts](Steam-Library-and-Drafts) - signed-in user features: Steam library sync, verified-owner attestation, cloud report drafts, replaced-appid detection
 - [API Reference](API-Reference) - Supabase REST endpoints and query shapes used by the site and plugin
 - [Supabase Voting](Supabase-Voting) - voting table schemas, RLS, and TrackedConfig fields
 - [Steam Auth Flow](Steam-Auth-Flow) - Steam sign-in flow used by the static site
