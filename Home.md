@@ -11,6 +11,7 @@ For the Decky Loader plugin (architecture, system design, developer guide), see 
 - [Caching and Cache Busting](Caching-and-Cache-Busting) - how `?v=` content hashes invalidate browser and CDN caches, the service worker image cache (cache-first + stale-while-revalidate) with its admin hit-rate analytics, and how to verify a deploy
 - [Data Pipeline](Data-Pipeline) - GitHub Actions CI/CD pipeline that builds and deploys game data
 - [Store APIs and Images](Store-APIs-and-Images) - Steam / GOG / Epic API endpoints, header image URL chains, content descriptors for the adult filter, and the store URL parser
+- [Steam Depot Data](Steam-Depot-Data) - how SteamDB gets per-OS depot dates, what PICS actually returns, and our staged plan to replicate it (steamcmd nightly -> manifest_id history -> persistent PICS listener). Consult before any depot / version / manifest work
 - [Delisted Detection](Delisted-Detection) - multi-signal detection of Steam apps that have been pulled from the store
 - [Steam Library and Drafts](Steam-Library-and-Drafts) - signed-in user features: Steam library sync, verified-owner attestation, cloud report drafts, replaced-appid detection
 - [API Reference](API-Reference) - Supabase REST endpoints and query shapes used by the site and plugin
