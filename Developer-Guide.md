@@ -206,3 +206,9 @@ Valid issue types: `no-titles`, `bad-app-id`, `no-protondb-data`.
 | Secret required | `STAGING_DEPLOY_TOKEN` in `proton-pulse-web` repo secrets |
 
 The staging token is a fine-grained PAT scoped to `proton-pulse-web-staging` with **Contents: Read and write** permission.
+
+---
+
+## Secrets and environment
+
+Every secret this project reads -- Supabase edge-function secrets, GitHub Actions secrets, Discord webhooks -- is enumerated on the [[Secrets-and-Environment]] page. Consult it before adding a new secret so we can reuse existing names, and consult it during rotation so no location is missed.
