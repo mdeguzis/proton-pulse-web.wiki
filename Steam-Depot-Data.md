@@ -433,6 +433,53 @@ CLI tool built on ValvePython/steam. Can query PICS data from the command line s
 
 4. **Does the PICS KeyValues blob contain any depot-level timestamp fields** beyond what we've identified? Some games may have additional keys not present in others.
 
+## Per-Game Depot Files (#237)
+
+Alongside the Supabase tables, the pipeline emits a compact JSON per Steam app under `data/{appId}/depots.json` on `gh-pages`. This gives us three things:
+
+1. A stable, cacheable URL any consumer (Metadata modal, CLI script, external tool) can hit without going through Supabase.
+2. A verbatim copy of the full parsed PICS `depots` block (branches, sharedinstall, dlc_appids, encryptedmanifests, config.oslist, manifests.public.gid + timeupdated, ...). Storing the raw parse means adding a new UI field never requires a re-fetch.
+3. A deep-link target for the Metadata modal's brown package icon so admins can jump to the raw data behind any row.
+
+Shape:
+
+```json
+{
+  "app_id": 367520,
+  "fetched_at": "...",
+  "status": "ok",
+  "os": {
+    "linux": {
+      "depots": 1,
+      "last_updated": "2026-03-27T00:00:00Z",
+      "tracked_since": "2025-06-15T00:00:00Z",
+      "manifests": [
+        { "depot_id": 367521, "manifest_id": "1", "first_observed_at": "...", "latest_observed_at": "..." }
+      ]
+    },
+    "windows": { "..." : "..." }
+  },
+  "raw_pics": {
+    "367521": { "config": {}, "manifests": {} },
+    "branches": { "public": {} }
+  }
+}
+```
+
+Population:
+
+- `scripts/pipeline/steam_metadata.py` runs nightly (`steam-metadata-fetch.yml`), parses `+app_info_print` output, and writes:
+  - Narrow rows to `steam_depot_updates` (OS rollup, `last_updated_at`).
+  - Observation rows to `steam_depot_manifest_history` (`first_observed_at`, `latest_observed_at`).
+  - The full parsed `depots` dict to `steam_depot_fetch_status.raw_pics` (JSONB).
+- `scripts/pipeline/write_depot_files.py` runs during finalize (`update-data.yml`), joins those three tables per app, and writes `data/{appId}/depots.json` under `gh-pages`.
+
+Rules:
+
+- `tracked_since` is only reported when we have a real `first_observed_at` for that OS. Fallback to `last_updated` or the release date would be a lie.
+- Non-Steam ids (GOG, Epic) are skipped -- no PICS.
+- The Metadata modal's `steam-depot-info` edge fn reads the tables directly (fresh reads for accuracy). The static `depots.json` file is a deep-link + archive target, not the modal's primary data source.
+
 ## References
 
 - [ValvePython/steam docs](https://steam.readthedocs.io/en/latest/) - Python PICS client
