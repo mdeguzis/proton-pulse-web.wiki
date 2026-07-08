@@ -62,6 +62,7 @@ gh secret set NAME --repo mdeguzis/proton-pulse-web
 | `STEAM_API_KEY` | Some pipeline steps hit `api.steampowered.com` directly (e.g. Steam catalog fetches) | Same value as the Supabase secret; keep in sync |
 | `SGDB_API_KEY` | Nightly box-art enrichment | Same value as the Supabase secret |
 | `OPENAI_API_KEY` | `content-moderation.yml` runs a moderation pass on flagged phrases | Optional -- workflow degrades to rule-based when unset |
+| `VT_API_KEY` | `scan-issue-attachments.yml` hash-lookups suspicious attachments against VirusTotal (#228, see [[Security-Guardrails]]) | Optional -- free tier gives 500 lookups/day. Register at https://www.virustotal.com/gui/join-us. When unset, the scanner still applies extension-only policy |
 
 ### CI + backups
 
