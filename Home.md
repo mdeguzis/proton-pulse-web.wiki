@@ -16,6 +16,7 @@ New contributor? Start here:
 
 ## Pages
 
+- [Restore Runbook](Restore-Runbook) - if the current maintainer walks away tomorrow, this is the page a stranger reads to bring the whole stack back up on their own account and infra
 - [Developer Guide](Developer-Guide) - local setup, pre-push gate, staging workflow, all Makefile targets
 - [Secrets and Environment](Secrets-and-Environment) - every secret this project reads (Supabase edge fns, GitHub Actions, Discord webhooks), where each lives, and how to rotate
 - [Workflow Dispatch Inputs](Workflow-Dispatch-Inputs) - standardized `app_ids` / `issue_id` / `dry_run` inputs across every pipeline workflow, plus the back-comment paper trail
