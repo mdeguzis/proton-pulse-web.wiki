@@ -4,6 +4,16 @@ Documentation for the [proton-pulse-web](https://github.com/mdeguzis/proton-puls
 
 For the Decky Loader plugin (architecture, system design, developer guide), see the [decky-proton-pulse wiki](https://github.com/mdeguzis/decky-proton-pulse/wiki).
 
+## Get involved
+
+New contributor? Start here:
+
+1. Read the [Developer Guide](Developer-Guide) for local setup and the pre-push gate.
+2. Read the [Web Deploy Workflow](Web-Deploy-Workflow) for how feature branches flow through `staging` before hitting production.
+3. **Open PRs against `staging`, not `main`.** `main` is production only, and every user-facing change is verified on the staging site before promotion.
+4. Run `make gh-staging` to preview at https://mdeguzis.github.io/proton-pulse-web-staging/. The About page shows the deployed version + short SHA so you can confirm the build.
+5. Look through the [open issues](https://github.com/mdeguzis/proton-pulse-web/issues) for something to pick up, or file one describing what you want to do.
+
 ## Pages
 
 - [Developer Guide](Developer-Guide) - local setup, pre-push gate, staging workflow, all Makefile targets
