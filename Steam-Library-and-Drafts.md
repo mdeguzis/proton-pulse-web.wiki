@@ -2,6 +2,19 @@
 
 Everything a signed-in user gets from the [issue #199 bundle](https://github.com/mdeguzis/proton-pulse-web/issues/199): Steam library sync, verified-owner attestation, cloud report drafts, replaced-appid detection, and the surrounding admin surface.
 
+## How library and wishlist get from Steam to us (privacy-relevant summary)
+
+This section is the plain-English answer to "does Steam sign-in transfer my library?" -- referenced from the site's [privacy](https://www.proton-pulse.com/privacy.html) and [about](https://www.proton-pulse.com/about.html#your-data) pages.
+
+- **Sign-in does not transfer library or wishlist.** Steam OpenID 2.0 gives us only a Steam ID, display name, and avatar URL. See [Steam-Auth-Flow](Steam-Auth-Flow).
+- **Library / wishlist is a separate, opt-in step.** Nothing is fetched until the user triggers a sync (from the profile Refresh button, the browse "My games" or "Wishlist" chip, or the Decky plugin).
+- **Server-side call using our Steam Web API key.** On sync we call `IPlayerService/GetOwnedGames` and/or `IWishlistService/GetWishlist` with `?key=STEAM_API_KEY&steamid=<user's steam id>`. The key is a repo secret; the browser never sees it.
+- **Public profile visibility is required.** Steam only returns data when the user's Steam profile visibility is public. Friends-only / private returns nothing; we cache nothing and the browse chips fall back to "All".
+- **Cached shape.** Appid list + count + sync timestamp only. No purchase history, no session playtime, no wishlist prices. Rows live in `user_steam_library` and `user_steam_wishlist` under owner-only RLS.
+- **Removal.** Manual: Clear button on the profile Library / Wishlist card. GDPR: [admin_erase_user](https://github.com/mdeguzis/proton-pulse-web/blob/main/supabase/migrations/20260622020000_admin_erase_user.sql) wipes both tables.
+
+Details of what each table holds and where the appids are used follow below.
+
 ## Cached Steam library
 
 When a user signs in with Steam, we cache their owned-games list so the browse and profile pages don't need per-view Steam Web API calls.
@@ -29,6 +42,8 @@ When a user signs in with Steam, we cache their owned-games list so the browse a
 - **Profile Library card**: nickname, game count, last-synced timestamp, Refresh button, and a "View my games" link that opens `app.html?filter=mine` prefiltered.
 - **Home page bar chart** (signed-in only): horizontal breakdown of tier counts across the user's owned games. Cross-references `appids` with `search-index.json` column 2 (tier).
 - **Browse filter panel**: new "Library" pill group with "All" and "My games". Selecting "My games" intersects the visible list with `libraryAppIds` and is included in the save/restore payload and the active-filter badge count.
+- **Wishlist filter chip** ([#266](https://github.com/mdeguzis/proton-pulse-web/issues/266) Phase 1): a sibling "Wishlist" pill group with "All" and "On wishlist" filters the browse list to games in the user's synced Steam wishlist. Backed by the `user_steam_wishlist` table (owner-only RLS, PK on `user_id`) and the `sync-steam-wishlist` edge function, which calls `IWishlistService/GetWishlist/v1/` and stores appids sorted by user priority. Loaded lazily on first chip activation via `js/app/lib/user-wishlist.js`.
+- **Deck Verified filter chip** ([#266](https://github.com/mdeguzis/proton-pulse-web/issues/266) Phase 2): pill group with Verified / Playable / Unsupported / Unknown reads the same `deck-status.json` map the game page uses. No new backend, lazy-loads the full map via `loadDeckStatusMap()` on first non-"all" chip. Non-Steam ids (GOG, Epic) always pass through since Valve does not rate them.
 - **Verified owner badge**: at report submit time we look up `user_steam_library.appids`. If it contains the report's `app_id`, we set `owner_verified=true` on the row. Report cards render a small green checkmark + "Verified owner" in the author column when true.
 - **Submit form pill**: same lookup happens before the form renders, so users see a "Verified owner - this report will be flagged as owner-verified" pill at the top of the form.
 
