@@ -135,9 +135,8 @@ SECURITY DEFINER upsert used by the site to flag a report. `flagged_reports` has
 SECURITY DEFINER, callable only by `super_admin`. GDPR right to erasure. Instead of hard-deleting community reports, it anonymizes them in place so aggregate tier data survives:
 
 - `user_configs`, `user_proton_configs`, `config_playtime`: `proton_pulse_user_id` and `installation_id` are nulled, the NOT NULL identity columns (`client_id`, `voter_id`) are rewritten to a one-time random token (`anon_<uuid>`), and `anonymized_at` is stamped. The report body, including the free-form `notes` field, is preserved. Users are warned on the submit form, the edit modal, `privacy.html`, and `about.html` that notes are public and permanent.
-- `user_systems` is kept and scrubbed rather than deleted: identity columns (`proton_pulse_user_id`, `installation_id`, `steam_id`) nulled, `device_id` and `label` replaced, and `sysinfo_text` run through a regex scrub that redacts `/home` and `/Users` paths, IPv4 addresses, and MAC addresses. A probe of live data found the dumps are the structured Steam "copy system info" format with no such PII; the scrub is a safety net for future pasted dumps.
 - A per-erasure random token is required because `user_configs` has UNIQUE `(client_id, app_id)` and `user_proton_configs` has PK `(voter_id, app_id)`; a shared sentinel would collide across erased users who reported the same game.
-- Fully deleted: `auth.users`, `author_avatars`, `admins`, `plugin_links`, `claimed_client_ids`, `site_events`, `report_votes`, and `user_configs_history`.
+- Fully deleted: `auth.users`, `author_avatars`, `admins`, `plugin_links`, `claimed_client_ids`, `site_events`, `report_votes`, `user_configs_history`, and `user_systems`. `user_systems` is private, owner-only prefill data (not community aggregate; the report hardware is denormalized into `user_configs`), so it is deleted rather than anonymized.
 - Returns a JSON summary split into `anonymized` and `deleted` counts.
 
 > Migrations: `20260712140000_admin_erase_user_anonymize.sql` (anonymize-in-place), `20260712160000_erase_scrub_user_systems.sql` (scrub + keep `user_systems`)
@@ -148,11 +147,13 @@ Durable record of privileged actions, kept for GDPR accountability without reint
 
 > Migration: `supabase/migrations/20260712150000_admin_audit_log.sql`
 
-### `user_systems` field validation
+### `user_systems` access and field validation
 
-`sysinfo_text` is hardware info (the Steam copy-system-info format), not PII, so it is kept and publicly readable. Writes are gated by CHECK constraints so the field cannot be abused: `sysinfo_text` length 1 to 16384 and printable characters only (no control bytes except tab/newline/carriage return), `device_id` length 1 to 128 matching `^[A-Za-z0-9._:-]+$`, `label` up to 160 chars. The constraints are the authoritative gate across every writer (plugin edge function and direct PostgREST). The `user-system-upload` edge function and the web write paths mirror the same rules for clearer errors, but the DB is the source of truth.
+`user_systems` is owner-only: SELECT / INSERT / UPDATE / DELETE each have a single policy scoped to `proton_pulse_user_id = auth.uid()` (authenticated). The earlier wide-open `public read/insert/update/delete systems` policies (all `USING (true)` for anon) were dropped, so a user can only ever touch their own saved systems. The plugin upload path uses a service-role client and bypasses RLS.
 
-> Migration: `supabase/migrations/20260712170000_user_systems_field_validation.sql`
+`sysinfo_text` is hardware info (the Steam copy-system-info format), not PII. Writes are gated by CHECK constraints so the field cannot be abused: `sysinfo_text` length 1 to 16384 and printable characters only (no control bytes except tab/newline/carriage return), `device_id` length 1 to 128 matching `^[A-Za-z0-9._:-]+$`, `label` up to 160 chars. The constraints are the authoritative gate across every writer. The `user-system-upload` edge function and the web write paths mirror the same rules for clearer errors, but the DB is the source of truth.
+
+> Migrations: `20260712170000_user_systems_field_validation.sql` (CHECK constraints), `20260712180000_user_systems_lockdown.sql` (owner-only RLS)
 
 ---
 
