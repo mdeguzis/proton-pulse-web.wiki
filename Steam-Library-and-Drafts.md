@@ -7,11 +7,11 @@ Everything a signed-in user gets from the [issue #199 bundle](https://github.com
 This section is the plain-English answer to "does Steam sign-in transfer my library?" -- referenced from the site's [privacy](https://www.proton-pulse.com/privacy.html) and [about](https://www.proton-pulse.com/about.html#your-data) pages.
 
 - **Sign-in does not transfer library or wishlist.** Steam OpenID 2.0 gives us only a Steam ID, display name, and avatar URL. See [Steam-Auth-Flow](Steam-Auth-Flow).
-- **Library / wishlist is a separate, opt-in step.** Nothing is fetched until the user triggers a sync (from the profile Refresh button, the browse "My games" or "Wishlist" chip, or the Decky plugin).
-- **Server-side call using our Steam Web API key.** On sync we call `IPlayerService/GetOwnedGames` and/or `IWishlistService/GetWishlist` with `?key=STEAM_API_KEY&steamid=<user's steam id>`. The key is a repo secret; the browser never sees it.
-- **Public profile visibility is required.** Steam only returns data when the user's Steam profile visibility is public. Friends-only / private returns nothing; we cache nothing and the browse chips fall back to "All".
+- **Separate pull, kicked off on first use.** Library syncs the first time a signed-in user opens the profile page (no cached row -> pull). Wishlist syncs the first time the "On wishlist" browse chip is activated. Subsequent refreshes are manual (Refresh button on the profile card).
+- **Server-side call using our Steam Web API key.** The pull is done via `IPlayerService/GetOwnedGames` and/or `IWishlistService/GetWishlist` with `?key=STEAM_API_KEY&steamid=<user's steam id>`. The key is a repo secret; the browser never sees it.
+- **Public profile visibility is required and is the only opt-out.** Steam only returns data when the user's Steam profile visibility is Public. Friends-only or Private returns nothing; we cache nothing and the browse chips fall back to "All". Users who want the site to hold no library/wishlist data flip their Steam profile visibility away from Public and clear the cached row on the profile page.
 - **Cached shape.** Appid list + count + sync timestamp only. No purchase history, no session playtime, no wishlist prices. Rows live in `user_steam_library` and `user_steam_wishlist` under owner-only RLS.
-- **Removal.** Manual: Clear button on the profile Library / Wishlist card. GDPR: [admin_erase_user](https://github.com/mdeguzis/proton-pulse-web/blob/main/supabase/migrations/20260622020000_admin_erase_user.sql) wipes both tables.
+- **Removal.** Manual: Clear button on the profile Library / Wishlist card. GDPR: [admin_erase_user_anonymize](https://github.com/mdeguzis/proton-pulse-web/blob/main/supabase/migrations/20260712140000_admin_erase_user_anonymize.sql) wipes both tables.
 
 Details of what each table holds and where the appids are used follow below.
 
