@@ -130,6 +130,23 @@ SECURITY DEFINER upsert used by the site to flag a report. `flagged_reports` has
 
 > Migration: `supabase/migrations/20260618050000_submit_flag_reopen.sql`
 
+### `public.admin_erase_user(p_user_id uuid, p_client_id text default null)`
+
+SECURITY DEFINER, callable only by `super_admin`. GDPR right to erasure. Instead of hard-deleting community reports, it anonymizes them in place so aggregate tier data survives:
+
+- `user_configs`, `user_proton_configs`, `config_playtime`: `proton_pulse_user_id` and `installation_id` are nulled, the NOT NULL identity columns (`client_id`, `voter_id`) are rewritten to a one-time random token (`anon_<uuid>`), and `anonymized_at` is stamped. The report body, including the free-form `notes` field, is preserved. Users are warned on the submit form, the edit modal, `privacy.html`, and `about.html` that notes are public and permanent.
+- A per-erasure random token is required because `user_configs` has UNIQUE `(client_id, app_id)` and `user_proton_configs` has PK `(voter_id, app_id)`; a shared sentinel would collide across erased users who reported the same game.
+- Fully deleted: `auth.users`, `author_avatars`, `admins`, `plugin_links`, `claimed_client_ids`, `site_events`, `report_votes`, `user_configs_history`, and `user_systems` (its `sysinfo_text` can carry usernames and home paths).
+- Returns a JSON summary split into `anonymized` and `deleted` counts.
+
+> Migration: `supabase/migrations/20260712140000_admin_erase_user_anonymize.sql`
+
+### `public.admin_audit_log`
+
+Durable record of privileged actions, kept for GDPR accountability without reintroducing identifiable data. Columns: `action`, `actor_user_id` (the admin, not the target), `target_hash` (md5 of the erased user id, so "did you erase me?" is answerable without storing the raw id), `anon_token`, `details` (jsonb counts), `created_at`. Each `admin_erase_user` call inserts one `erase_user` row. RLS restricts SELECT to `super_admin`; there are no client insert grants, so only the security-definer function writes to it.
+
+> Migration: `supabase/migrations/20260712150000_admin_audit_log.sql`
+
 ---
 
 ## Grants & RLS
