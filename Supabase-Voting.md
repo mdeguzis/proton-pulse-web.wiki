@@ -135,11 +135,12 @@ SECURITY DEFINER upsert used by the site to flag a report. `flagged_reports` has
 SECURITY DEFINER, callable only by `super_admin`. GDPR right to erasure. Instead of hard-deleting community reports, it anonymizes them in place so aggregate tier data survives:
 
 - `user_configs`, `user_proton_configs`, `config_playtime`: `proton_pulse_user_id` and `installation_id` are nulled, the NOT NULL identity columns (`client_id`, `voter_id`) are rewritten to a one-time random token (`anon_<uuid>`), and `anonymized_at` is stamped. The report body, including the free-form `notes` field, is preserved. Users are warned on the submit form, the edit modal, `privacy.html`, and `about.html` that notes are public and permanent.
+- `user_systems` is kept and scrubbed rather than deleted: identity columns (`proton_pulse_user_id`, `installation_id`, `steam_id`) nulled, `device_id` and `label` replaced, and `sysinfo_text` run through a regex scrub that redacts `/home` and `/Users` paths, IPv4 addresses, and MAC addresses. A probe of live data found the dumps are the structured Steam "copy system info" format with no such PII; the scrub is a safety net for future pasted dumps.
 - A per-erasure random token is required because `user_configs` has UNIQUE `(client_id, app_id)` and `user_proton_configs` has PK `(voter_id, app_id)`; a shared sentinel would collide across erased users who reported the same game.
-- Fully deleted: `auth.users`, `author_avatars`, `admins`, `plugin_links`, `claimed_client_ids`, `site_events`, `report_votes`, `user_configs_history`, and `user_systems` (its `sysinfo_text` can carry usernames and home paths).
+- Fully deleted: `auth.users`, `author_avatars`, `admins`, `plugin_links`, `claimed_client_ids`, `site_events`, `report_votes`, and `user_configs_history`.
 - Returns a JSON summary split into `anonymized` and `deleted` counts.
 
-> Migration: `supabase/migrations/20260712140000_admin_erase_user_anonymize.sql`
+> Migrations: `20260712140000_admin_erase_user_anonymize.sql` (anonymize-in-place), `20260712160000_erase_scrub_user_systems.sql` (scrub + keep `user_systems`)
 
 ### `public.admin_audit_log`
 
