@@ -148,6 +148,12 @@ Durable record of privileged actions, kept for GDPR accountability without reint
 
 > Migration: `supabase/migrations/20260712150000_admin_audit_log.sql`
 
+### `user_systems` field validation
+
+`sysinfo_text` is hardware info (the Steam copy-system-info format), not PII, so it is kept and publicly readable. Writes are gated by CHECK constraints so the field cannot be abused: `sysinfo_text` length 1 to 16384 and printable characters only (no control bytes except tab/newline/carriage return), `device_id` length 1 to 128 matching `^[A-Za-z0-9._:-]+$`, `label` up to 160 chars. The constraints are the authoritative gate across every writer (plugin edge function and direct PostgREST). The `user-system-upload` edge function and the web write paths mirror the same rules for clearer errors, but the DB is the source of truth.
+
+> Migration: `supabase/migrations/20260712170000_user_systems_field_validation.sql`
+
 ---
 
 ## Grants & RLS
