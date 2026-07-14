@@ -48,6 +48,36 @@ Every database table uses Supabase RLS policies. Users can only read/write their
 
 The site ships a Content Security Policy that restricts script sources, prevents inline script injection, and limits which domains can load resources. This mitigates XSS even if a bug allows HTML injection.
 
+## Technology stack and attack surface
+
+| Layer | Technology | Security posture |
+|-------|-----------|-----------------|
+| Hosting | GitHub Pages (static files only) | No server-side execution. No database access from the host. Immune to server-side injection. HTTPS enforced by GitHub. |
+| Frontend | Vanilla JavaScript (ES modules, no framework) | No build step means no supply chain through bundlers. Code is auditable as-shipped. |
+| Auth + database | Supabase (PostgreSQL + Edge Functions on Deno) | Row-Level Security on every table. JWTs with short expiry. Service role key never exposed client-side. |
+| CDN dependencies | Supabase JS SDK, markdown-it, Chart.js (all from jsdelivr) | Pinned to specific major versions. Subresource Integrity (SRI) planned. |
+| Data pipeline | Python (runs in GitHub Actions CI only) | No user input reaches subprocess calls. All API responses are treated as untrusted strings. |
+| Edge Functions | Deno (TypeScript, runs on Supabase infrastructure) | Per-function rate limiting. Input validation on all endpoints. CORS restricted where possible. |
+
+**GitHub Pages specific considerations:**
+
+- No server-side code execution. The site is purely static HTML/JS/CSS.
+- No cookies set by the site (auth tokens live in sessionStorage/localStorage).
+- GitHub enforces HTTPS with their own certificate. No mixed content.
+- No custom server headers (CSP is delivered via meta tag since GH Pages does not support custom HTTP headers).
+- The gh-pages branch is deployed via GitHub Actions workflow with branch protection. Manual pushes to gh-pages are not possible.
+
+**Industry standards we follow:**
+
+- OWASP Top 10 (2021): XSS mitigated via DOM-based escaping + CSP, injection prevented by parameterized queries (PostgREST), auth bypass prevented by RLS + JWT verification
+- OWASP ASVS Level 1: session management, input validation, output encoding, access control verification
+- CWE-352 (CSRF): not applicable (bearer token auth, no cookie-based sessions)
+- CWE-601 (Open Redirect): validated against known origins in both client and server callback
+
+## Rate limiting
+
+All public edge functions enforce per-IP rate limits (30 requests per minute). The plugin-link endpoint uses a stricter limit (10 per minute) since it generates link codes. Rate limiting is per-isolate (Deno edge runtime) which stops single-source burst attacks. Distributed attacks are mitigated by Supabase's infrastructure-level protections.
+
 ## Pen testing
 
 Manual security audits are conducted periodically. Each audit gets its own wiki page with findings, status, and remediation timeline:
