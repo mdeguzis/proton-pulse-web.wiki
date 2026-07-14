@@ -67,12 +67,13 @@ The site ships a Content Security Policy that restricts script sources, prevents
 - No custom server headers (CSP is delivered via meta tag since GH Pages does not support custom HTTP headers).
 - The gh-pages branch is deployed via GitHub Actions workflow with branch protection. Manual pushes to gh-pages are not possible.
 
-**Industry standards we follow:**
+**Standards and references:**
 
-- OWASP Top 10 (2021): XSS mitigated via DOM-based escaping + CSP, injection prevented by parameterized queries (PostgREST), auth bypass prevented by RLS + JWT verification
-- OWASP ASVS Level 1: session management, input validation, output encoding, access control verification
-- CWE-352 (CSRF): not applicable (bearer token auth, no cookie-based sessions)
-- CWE-601 (Open Redirect): validated against known origins in both client and server callback
+- [OWASP Top 10 (2021)](https://owasp.org/Top10/) - XSS mitigated via DOM-based escaping + CSP ([A03:2021](https://owasp.org/Top10/A03_2021-Injection/)), injection prevented by parameterized queries ([A03:2021](https://owasp.org/Top10/A03_2021-Injection/)), auth bypass prevented by RLS + JWT verification ([A01:2021](https://owasp.org/Top10/A01_2021-Broken_Access_Control/))
+- [OWASP ASVS v4.0 Level 1](https://owasp.org/www-project-application-security-verification-standard/) - session management, input validation, output encoding, access control
+- [CWE-352](https://cwe.mitre.org/data/definitions/352.html) (CSRF) - not applicable (bearer token auth, no cookie-based sessions)
+- [CWE-601](https://cwe.mitre.org/data/definitions/601.html) (Open Redirect) - validated against known origins in both client and server callback
+- [GitHub Pages security model](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#guidelines-for-using-github-pages) - static hosting with enforced HTTPS, no server-side execution
 
 ## Rate limiting
 
