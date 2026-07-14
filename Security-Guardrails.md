@@ -2,6 +2,20 @@
 
 Passive safety nets in this repo. Everything on this page is automated so the security posture doesn't depend on any human noticing an event in time.
 
+## Vulnerability disclosure policy (#313)
+
+The full policy lives in [`SECURITY.md`](https://github.com/mdeguzis/proton-pulse-web/blob/main/SECURITY.md) at the repo root.
+
+Highlights:
+
+- Preferred report channel is a [private GitHub security advisory](https://github.com/mdeguzis/proton-pulse-web/security/advisories/new). Email fallback is `mdeguzis@gmail.com`.
+- Response SLA: acknowledge within 72 hours, initial assessment within one week.
+- Coordinated disclosure default: 90 days, negotiable.
+- Safe-harbor language for good-faith research.
+- The same policy mirrors to [`decky-proton-pulse/SECURITY.md`](https://github.com/mdeguzis/decky-proton-pulse/blob/main/SECURITY.md) so researchers land in one place regardless of which repo they were poking at.
+
+Pinning tests live in [`tests/securityMd.test.js`](https://github.com/mdeguzis/proton-pulse-web/blob/main/tests/securityMd.test.js) so a future edit that drops scope, SLA, or safe-harbor language fails CI.
+
 ## Issue + PR attachment scanner (#228)
 
 **What it does.** Every `issues.opened`, `issue_comment.created`, and `pull_request_review_comment.created` event fires a workflow that:
