@@ -9,26 +9,28 @@ The scan runs every 4 hours via GitHub Actions (`content-moderation.yml`) with a
 
 ## Coverage audit (2026-07-15)
 
-Audit against every user-writable text column across the public tables. The scanner in `proton-pulse-data/.github/scripts/moderate-content.mjs` reads `user_configs` and checks these fields:
+Audit against every user-writable text column across the public tables. The scanner in `proton-pulse-data/.github/scripts/moderate-content.mjs` handles two tiers:
 
-Covered:
+**Primary scan** (hits auto-remediate via `is_flagged` + `is_hidden` + `flagged_reason`):
 - `user_configs.notes`
 - `user_configs.title`
 - `user_configs.launch_options`
 - `user_configs.form_responses` (all string values, recursively)
 
-Not covered as of the audit date:
+**Aux scans** (no moderation columns on these tables, so hits open a GitHub issue labeled `content-moderation-review` for admin triage instead of mutating the row):
+- `user_proton_configs.app_name` (added 2026-07-15, closes #331)
+- `user_systems.label` (added 2026-07-15, closes #332)
+
+Not yet covered:
 
 | Table | Column | Where it shows | Risk |
 |---|---|---|---|
-| `user_proton_configs` | `app_name` | Public, on the game page next to the config | HIGH |
-| `user_systems` | `label` | Signed-in profile UI + report submission dropdown | HIGH |
 | `user_systems` | `sysinfo_text` | Not rendered raw; but stored verbatim | MEDIUM |
 | `flagged_reports` | `reason_text` | Admin review UI only | MEDIUM |
 | `user_report_drafts` | `form_data` (JSON) | Owner-only; becomes `user_configs` on submit | LOW (published version gets scanned) |
 | `user_configs` hardware fields (`cpu`, `gpu`, `os`, `kernel`, `ram`, `gpu_driver`, `proton_version`) | Public game page | LOW (typed into constrained fields with dropdowns) | LOW |
 
-Tracking issues for the two HIGH gaps live on GitHub. The MEDIUM entries are noted but not actively tracked; the moderation script would need a per-table scanner extension rather than a single-table read to close them.
+MEDIUM entries can be added to the aux-scan set with a new entry in the `scanAuxTable` block. LOW entries are practically constrained by the edit form and are not on the roadmap.
 
 To trigger a manual scan:
 
