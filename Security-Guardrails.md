@@ -16,6 +16,34 @@ Highlights:
 
 Pinning tests live in [`tests/securityMd.test.js`](https://github.com/mdeguzis/proton-pulse-web/blob/main/tests/securityMd.test.js) so a future edit that drops scope, SLA, or safe-harbor language fails CI.
 
+## Semgrep SAST (#316)
+
+Runs on every push + pull request against `main` / `staging`, plus a weekly cron. Uses three rulepacks:
+
+- `p/typescript` -- TS-specific issues (unsafe `any` casts, unhandled rejects, tainted-flow through the Steam Web API proxies).
+- `p/owasp-top-ten` -- XSS sinks, SQLi patterns, SSRF, auth bypass, cookie flag misuse.
+- `p/security-audit` -- hardcoded credentials, weak crypto.
+
+Complements CodeQL: CodeQL only fully analyzes our JS, so Semgrep is the SAST coverage for the Deno TypeScript inside `supabase/functions/`. New ERROR-severity finding = merge blocked. False positives get a scoped `# nosemgrep: rule-id` ignore comment with a written justification.
+
+Workflow: [`.github/workflows/semgrep.yml`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/workflows/semgrep.yml).
+
+## SBOM + Grype vulnerability scan (#317)
+
+Every push generates a CycloneDX SBOM via Syft and scans it against NVD + GitHub Security Advisories via Grype. Complements `npm audit` (which only covers the npm advisory DB) by adding coverage for bundled / transitive / CDN-loaded dependencies.
+
+- Fails the build on any high or critical finding (same policy as `npm audit`).
+- SBOM uploaded as a workflow artifact; retained 90 days for post-hoc "what did we ship?" audits.
+- GitHub consumes CycloneDX SBOMs natively via the dependency graph, so this also feeds Dependabot with richer signal.
+
+Workflow: [`.github/workflows/sbom.yml`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/workflows/sbom.yml).
+
+## Quarterly backup restore drill (#322)
+
+Backups are signed and pushed to `mdeguzis/proton-pulse-data-backup` on every schema change (see [Restore-Runbook](Restore-Runbook)). Backups that have never been restored are hope, not recovery. A scheduled workflow files a fresh drill-checklist issue every 90 days (1st of Jan / Apr / Jul / Oct) so the restore path stays proven against a scratch Supabase project. Closing the issue records the drill outcome.
+
+Workflow: [`.github/workflows/restore-drill-reminder.yml`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/workflows/restore-drill-reminder.yml).
+
 ## Issue + PR attachment scanner (#228)
 
 **What it does.** Every `issues.opened`, `issue_comment.created`, and `pull_request_review_comment.created` event fires a workflow that:
