@@ -41,13 +41,41 @@ Tools:
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
 - Discord server: check pinned invite `https://discord.gg/UdPaEsMtd`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
 
+### Security scanner + moderation infrastructure
+
+Non-obvious pieces that live in `.github/workflows/` and need to keep working after a restore:
+
+| File | Purpose | Where it fails visibly |
+|---|---|---|
+| `.github/workflows/semgrep.yml` | Static analysis (TypeScript, OWASP, security-audit rulepacks) on every push + PR | PR checks show `semgrep/ci` red |
+| `.github/workflows/sbom.yml` | Syft SBOM + Grype vulnerability scan, uploads CycloneDX artifact | PR checks show `sbom + grype` red |
+| `.grype.yaml` | Ignore rules: drop `go-module` + `github-action` findings (vendored inside the `supabase` npm CLI, not our runtime) | Removing this file re-floods Grype with 300+ false positives |
+| `.github/workflows/restore-drill-reminder.yml` | Quarterly cron opens the drill checklist issue | No drill issue on 1st of Jan/Apr/Jul/Oct |
+| `.github/workflows/security-monitor.yml` + `.github/scripts/security-monitor.mjs` | Hourly Supabase log check: auth spikes, 5xx rates, RLS denials, aggregate + per-IP 429s | New issues stop appearing when a real event lands |
+
+Content moderation lives in a sibling repo:
+
+| File | Purpose |
+|---|---|
+| `proton-pulse-data/.github/workflows/content-moderation.yml` | Every 4h + daily deep scan, calls the script below |
+| `proton-pulse-data/.github/scripts/moderate-content.mjs` | Two-layer scan (wordlist + OpenAI) on `user_configs`, plus aux scans on `user_proton_configs.app_name`, `user_systems.label`, `user_systems.sysinfo_text`, `flagged_reports.reason_text`. Aux hits open GH issues labeled `content-moderation-review` + `security` (rate-limited to 10 issues per run) |
+
+The `content-moderation-review` label must exist in the target repo (`mdeguzis/proton-pulse-web`) or issue creation will 422. Recreate with:
+
+```bash
+gh label create content-moderation-review --repo mdeguzis/proton-pulse-web \
+  --color d73a4a --description "Aux moderation scan flagged a row -- admin triage needed"
+```
+
 ### Edge functions (all under `supabase/functions/<name>/index.ts`)
 
 - `image-refetch`
 - `plugin-link-complete`, `plugin-link-remove`, `plugin-link-start`, `plugin-link-status`, `plugin-link-unlink`, `plugin-links-list`
 - `protondb-summary`
+- `public-steam-profile` (anonymous, powers `/lookup` -- reads Steam profile URL / SteamID + owned games via Steam Web API using `STEAM_API_KEY`)
 - `steam-appdetails`, `steam-callback`, `steam-depot-info`, `steam-explore`, `steam-library-lookup`, `steam-news`
 - `sync-steam-library`
+- `sync-steam-wishlist`
 - `user-system-upload`
 
 ### GitHub Actions secrets (in `mdeguzis/proton-pulse-web`)
@@ -69,7 +97,7 @@ Tools:
 | `DISCORD_WEBHOOK_RELEASES` | Releases channel | Same |
 | `STEAM_API_KEY` | Steamworks Web API | https://steamcommunity.com/dev/apikey |
 | `SGDB_API_KEY` | SteamGridDB fallback for missing cover art | https://www.steamgriddb.com/profile/preferences/api |
-| `OPENAI_API_KEY` | Content moderation classifier | https://platform.openai.com/api-keys |
+| `OPENAI_API_KEY` | Content moderation classifier (lives in `mdeguzis/proton-pulse-data` too -- same key, both repos) | https://platform.openai.com/api-keys |
 | `VT_API_KEY` | VirusTotal attachment scanner | https://www.virustotal.com/gui/my-apikey |
 | `CODECOV_TOKEN` | Coverage uploads | codecov.io repo settings |
 | `GITHUB_TOKEN` | Injected by Actions itself | Never manually set |
@@ -113,7 +141,9 @@ done
 
 ### 2.2 Fresh GitHub secrets
 
-Populate every secret from the Phase 1 table into `mdeguzis/proton-pulse-web` -> Settings -> Secrets and variables -> Actions.
+Populate every secret from the Phase 1 table into `mdeguzis/proton-pulse-web` -> Settings -> Secrets and variables -> Actions. Also copy `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `OPENAI_API_KEY` into `mdeguzis/proton-pulse-data` -> Settings -> Secrets so the content moderation workflow can run.
+
+Recreate the `content-moderation-review` label in `mdeguzis/proton-pulse-web` (see the Security scanner + moderation infrastructure section above for the `gh label create` command). Without the label, the aux moderation scanner cannot open issues.
 
 ### 2.3 Domain + DNS + Pages
 
@@ -202,6 +232,10 @@ Before declaring recovery done, verify each of these:
 - [ ] File a test issue with the `incident` label -> Discord `#announcements` receives a message.
 - [ ] `/status.html` loads and shows every edge function green.
 - [ ] Submit a dummy report through the plugin or `/submit.html`, approve it in admin, confirm it shows up on the game page.
+- [ ] Open any PR -- CI shows `semgrep/ci` and `sbom + grype` green.
+- [ ] SBOM artifact appears on the PR run: Actions -> the sbom+grype job -> Artifacts panel has `sbom-cyclonedx` + `grype-sarif`.
+- [ ] Content moderation workflow (`proton-pulse-data`) runs on schedule and its summary shows all four aux tables were scanned (0 hits acceptable, the count row is what matters).
+- [ ] `content-moderation-review` label exists in `mdeguzis/proton-pulse-web` (`gh label list --repo mdeguzis/proton-pulse-web | grep content-moderation-review`).
 
 ## Phase 6 - ownership handoff
 
@@ -229,3 +263,5 @@ Rotating any long-lived secret should be a two-write:
 - [Secrets and Environment](Secrets-and-Environment) - detailed secret-by-secret notes
 - [Data Pipeline](Data-Pipeline) - what the CI pipeline actually does
 - [Site Status Page](Site-Status-Page) - live health of every edge fn
+- [Security Guardrails](Security-Guardrails) - what every scanner is for + how to add a new one
+- [Content Moderation](Content-Moderation) - primary + aux scan tables and the review flow
