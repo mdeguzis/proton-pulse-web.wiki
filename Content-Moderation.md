@@ -20,17 +20,19 @@ Audit against every user-writable text column across the public tables. The scan
 **Aux scans** (no moderation columns on these tables, so hits open a GitHub issue labeled `content-moderation-review` for admin triage instead of mutating the row):
 - `user_proton_configs.app_name` (added 2026-07-15, closes #331)
 - `user_systems.label` (added 2026-07-15, closes #332)
+- `user_systems.sysinfo_text` (added 2026-07-15, MEDIUM followup)
+- `flagged_reports.reason_text` (added 2026-07-15, MEDIUM followup)
+
+Issue creation is rate-limited to `MAX_NEW_ISSUES_PER_RUN` (currently 10) so a spammer submitting many bad rows in one lookback window cannot flood the issue tracker. Issues that would exceed the cap are logged and counted in the run summary.
 
 Not yet covered:
 
 | Table | Column | Where it shows | Risk |
 |---|---|---|---|
-| `user_systems` | `sysinfo_text` | Not rendered raw; but stored verbatim | MEDIUM |
-| `flagged_reports` | `reason_text` | Admin review UI only | MEDIUM |
 | `user_report_drafts` | `form_data` (JSON) | Owner-only; becomes `user_configs` on submit | LOW (published version gets scanned) |
 | `user_configs` hardware fields (`cpu`, `gpu`, `os`, `kernel`, `ram`, `gpu_driver`, `proton_version`) | Public game page | LOW (typed into constrained fields with dropdowns) | LOW |
 
-MEDIUM entries can be added to the aux-scan set with a new entry in the `scanAuxTable` block. LOW entries are practically constrained by the edit form and are not on the roadmap.
+LOW entries are practically constrained by the edit form and are not on the roadmap.
 
 To trigger a manual scan:
 
