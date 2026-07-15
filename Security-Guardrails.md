@@ -52,6 +52,20 @@ Backups are signed and pushed to `mdeguzis/proton-pulse-data-backup` on every sc
 
 Workflow: [`.github/workflows/restore-drill-reminder.yml`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/workflows/restore-drill-reminder.yml).
 
+## CSP connect-src whitelist (per page)
+
+Every HTML page ships a meta `Content-Security-Policy` tag. Adding a new remote origin (script, connect-src, img-src) requires updating the tag on the pages that call it. Current non-obvious entries:
+
+| Page | connect-src origin | Why |
+|---|---|---|
+| `status.html` | `https://www.githubstatus.com` | vendor status card polls GitHub Pages + Actions component health |
+| `status.html` | `https://www.cloudflarestatus.com` | vendor status card polls Cloudflare Workers, KV, CDN, DNS health |
+| `status.html` | `https://pp-edge-status.mdeguzis.workers.dev` | Cloudflare Worker that caches edge-fn health signal |
+| all pages | `https://ilsgdshkaocrmibwdezk.supabase.co` | Supabase REST + edge functions |
+
+Regression tests pin the vendor status origins so a future CSP edit that drops one fails locally instead of silently in prod:
+- `tests/statusCsp.test.js` covers `status.html`
+
 ## Issue + PR attachment scanner (#228)
 
 **What it does.** Every `issues.opened`, `issue_comment.created`, and `pull_request_review_comment.created` event fires a workflow that:
