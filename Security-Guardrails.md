@@ -38,6 +38,14 @@ Every push generates a CycloneDX SBOM via Syft and scans it against NVD + GitHub
 
 Workflow: [`.github/workflows/sbom.yml`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/workflows/sbom.yml).
 
+## Per-IP rate-limit abuse alerts (#320)
+
+The aggregate 429 check in `security-monitor.mjs` catches site-wide storms but misses one persistent attacker who trips the limit repeatedly from the same source. A per-IP variant runs in the same hourly pass, groups last-hour 429s by client IP, and files a `security`-labeled issue if any single IP crosses `RATE_LIMIT_ABUSE_THRESHOLD` (currently 50 trips/hour).
+
+The existing `discord-issues.yml` workflow picks up new issues automatically, so no separate Discord webhook is needed for the alert to land in the security channel. When the alert fires, the issue body lists the top 10 offenders with their trip counts so the response is a WAF or DNS-provider block, not a code change.
+
+Script: [`.github/scripts/security-monitor.mjs`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/scripts/security-monitor.mjs).
+
 ## Quarterly backup restore drill (#322)
 
 Backups are signed and pushed to `mdeguzis/proton-pulse-data-backup` on every schema change (see [Restore-Runbook](Restore-Runbook)). Backups that have never been restored are hope, not recovery. A scheduled workflow files a fresh drill-checklist issue every 90 days (1st of Jan / Apr / Jul / Oct) so the restore path stays proven against a scratch Supabase project. Closing the issue records the drill outcome.
