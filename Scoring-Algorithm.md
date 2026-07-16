@@ -276,21 +276,101 @@ After confidence is computed, reports become `ScoredReport` (extends `CdnReport`
 
 ---
 
-## Per-game aggregation
+## Per-game aggregation (web)
 
-Aggregation reduces all per-report scores for a game to a single (tier, confidence) pair for the library badge.
+The web app (`game-page.js`, `game-stats/main.js`) uses a **unified recency-weighted tier** across ALL reports regardless of source (ProtonDB + Pulse). Source does not affect scoring — every report is weighted identically through the same algorithm.
 
-**Function:** `aggregatePerGame(reports: ScoredReport[]): { tier: ProtonRating; confidence: number }`
+**Function:** `pulseTierFromReports(allReports, liveExcess)` in `js/shared/scoring.js`
+
+The stats page exposes the full derivation in the "Why this tier" section at `game-stats.html?app=<id>#tier-breakdown`.
 
 ### Tier aggregation
 
 Tier uses a recency-weighted mean over numeric rating scores:
 
 ```
-meanRatingScore = sum(ratingScore * recencyWeight) / sum(recencyWeight)
+weightedAverage = sum(ratingScore[i] * recencyWeight[i]) / sum(recencyWeight[i])
 ```
 
-Recency bucket weights:
+**Rating scores:**
+
+| Rating | Score |
+|---|---|
+| platinum | 1.0 |
+| gold | 0.8 |
+| silver | 0.6 |
+| bronze | 0.4 |
+| borked | 0.0 |
+
+**Recency bucket weights (finer granularity for age-sensitive scoring):**
+
+| Report age | Weight |
+|---|---|
+| < 30 days | 1.00 |
+| 30-90 days | 0.85 |
+| 90-180 days | 0.65 |
+| 180 days - 1 year | 0.40 |
+| 1-2 years | 0.20 |
+| 2-3 years | 0.10 |
+| 3-5 years | 0.05 |
+| 5+ years | 0.02 |
+
+**Weighted average to tier:**
+
+| Weighted average | Tier |
+|---|---|
+| >= 0.85 | platinum |
+| >= 0.65 | gold |
+| >= 0.40 | silver |
+| >= 0.15 | bronze |
+| < 0.15 | borked |
+
+**Example:** 1 platinum (1.0) + 6 gold (0.8) + 4 borked (0.0) with similar recency:
+```
+wSum = 1×1.0 + 6×0.8 + 4×0.0 = 5.8
+wTotal = 11 (assuming all at weight 1.0)
+avg = 5.8 / 11 = 0.527 → silver
+```
+
+### Confidence aggregation (web)
+
+The web confidence percentage uses a log-curve over the total evidence pool:
+
+```
+totalForPct = mirroredReportCount + round(protonDbLiveExcess * 0.4)
+confidencePct = min(95, round(30 + log2(max(1, totalForPct)) * 18))
+```
+
+ProtonDB reports that aren't mirrored (only known via the live summary API) contribute at 0.4x weight to confidence. The cap is 95% — no game can reach 100% confidence.
+
+**Confidence bucket labels** (used on the game page dial and stats page):
+
+| Confidence % | Label |
+|---|---|
+| >= 80% | high |
+| >= 50% | moderate |
+| < 50% | low |
+
+### Per-game stats engine
+
+The stats page (`game-stats.html`) additionally computes deeper metrics via `computeGameStats()` in `js/lib/scoring/gameStats.js`:
+
+- **Working status:** last 90 days, >=60% positive → "working", >=60% negative → "not working", else "mixed"
+- **Confidence factors:** sample size (log curve, 45%), tier consistency (std dev, 35%), data freshness (recency-weighted, 20%), with a staleness cap based on median report age
+- **Compatibility trend:** same `computeCompatTrend` as the game page (see below)
+- **Per-Proton-version success rates**
+- **Launch options from positive reports**
+- **Monthly report chart** (positive vs negative)
+
+---
+
+## Per-game aggregation (plugin)
+
+The Decky plugin (`src/lib/scoring.ts`) uses a slightly different aggregation with coarser recency buckets, tuned for the on-device context where system hardware info is available:
+
+**Function:** `aggregatePerGame(reports: ScoredReport[]): { tier: ProtonRating; confidence: number }`
+
+Plugin recency weights:
 
 | Report age | Weight |
 |---|---|
@@ -299,7 +379,7 @@ Recency bucket weights:
 | 730-1825 days | 0.25 |
 | > 1825 days | 0.1 |
 
-Mean score to tier:
+Plugin mean-to-tier thresholds:
 
 | Score range | Tier |
 |---|---|
@@ -309,7 +389,7 @@ Mean score to tier:
 | 0.2-0.49 | bronze |
 | < 0.2 | borked |
 
-### Confidence aggregation
+Plugin confidence aggregation:
 
 ```
 meanConf = sum(reportConfidence) / reportCount
@@ -318,15 +398,6 @@ freshnessPenalty = linear ramp from 0 to -15 as newest report ages from 6 months
 
 finalConfidence = clamp(round(meanConf + sampleSizeBoost + freshnessPenalty), 0, 100)
 ```
-
-Sample size boost reference:
-
-| Reports | Boost |
-|---|---|
-| 1 | 0 pts |
-| 5 | ~10 pts |
-| 20 | ~17 pts |
-| 50+ | 22 pts (cap) |
 
 ---
 
