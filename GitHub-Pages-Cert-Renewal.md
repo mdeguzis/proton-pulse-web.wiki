@@ -43,9 +43,13 @@ The July 2026 outage was a 526: the origin cert expired while Cloudflare was val
 
 ### Path A: make the origin cert irrelevant (recommended)
 
-Set Cloudflare SSL/TLS to Full (non-strict) and leave it there. Cloudflare stops validating the origin cert, so it can stay expired forever with zero visitor impact, and Cloudflare keeps auto-renewing the only cert that reaches users. There is nothing to renew and nothing to schedule.
+Pin Cloudflare SSL/TLS to explicit Full (non-strict) and leave it there. Cloudflare stops validating the origin cert, so it can stay expired forever with zero visitor impact, and Cloudflare keeps auto-renewing the only cert that reaches users. There is nothing to renew and nothing to schedule.
 
-Steps: Cloudflare dashboard, `proton-pulse.com` zone, SSL/TLS, Overview, set mode to Full (not "Full (strict)"). Confirm the site returns 200 with `make check-cert` or `curl -sI https://www.proton-pulse.com/version.json`.
+Steps: Cloudflare dashboard, `proton-pulse.com` zone, SSL/TLS, Overview, Configure. Select Full, the option that reads "No certification validation. Accepts any certificate." Confirm the site returns 200 with `make check-cert` or `curl -sI https://www.proton-pulse.com/version.json`.
+
+Do NOT use "Automatic SSL/TLS (recommended)" for this site. Automatic scans the origin and upgrades to the most secure mode it supports, which means it quietly moves to Full (Strict) whenever the origin cert looks valid. The moment that cert expires, strict validation fails and every visitor gets a 526 until Cloudflare notices and downgrades. That intermittent behavior is exactly the July 2026 outage. Explicit Full never validates the origin, so it cannot happen.
+
+Do NOT run Path B (renew the origin cert) while on Automatic either. A freshly valid origin cert makes Automatic upgrade back to Strict, and then it 526s again ~90 days later when the cert expires. For a proxied GitHub Pages site, explicit Full (non-strict) is the only stable mode.
 
 This is the low-friction default. The cert card will show the edge cert as Valid and list the origin cert as expired but not visitor-facing.
 
