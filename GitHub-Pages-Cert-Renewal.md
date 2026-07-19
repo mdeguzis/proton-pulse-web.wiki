@@ -33,6 +33,14 @@ Both eventually take the site down, because GitHub cannot renew the origin cert 
 
 Explicit Full (non-strict) is the only stable mode for a proxied GitHub Pages site. Do not renew the origin cert to "fix" this either: a freshly valid origin cert makes Automatic or a strict setting start validating again, and the 526 returns ~90 days later.
 
+### Security note and the hardening path
+
+Full (non-strict) is a deliberate tradeoff. The browser-to-Cloudflare hop is fully secure: valid cert, validated, encrypted. The Cloudflare-to-GitHub hop is still encrypted but not authenticated, so an active man-in-the-middle positioned between Cloudflare and GitHub could substitute content. For this site that risk is low: it would take active MITM on the backbone between two major clouds, and the content on that hop is public static files with no secrets (auth and database traffic go to Supabase over their own validated TLS).
+
+We accept it because a proxied GitHub Pages origin cannot do validated (strict) origin TLS at all: GitHub does not allow a custom or Cloudflare Origin CA cert, and cannot renew its own while proxied.
+
+The real way to close the gap without giving up Cloudflare (DDoS, CDN, WAF) is to move hosting off GitHub Pages onto Cloudflare Pages. Then Cloudflare serves the site directly, there is no untrusted origin hop, TLS is validated end to end, and this whole page stops being necessary. That is a migration of the deploy pipeline, tracked separately, not a dashboard setting.
+
 ## Why the origin cert cannot renew itself
 
 GitHub renews the origin cert through a Let's Encrypt ACME HTTP-01 challenge: Let's Encrypt requests `http://www.proton-pulse.com/.well-known/acme-challenge/...`, which must reach GitHub directly. With the Cloudflare proxy on (orange cloud), Cloudflare intercepts the challenge, GitHub never answers it, and GitHub parks the cert in `https_certificate.state = "bad_authz"` ("the ACME authorization is in a bad state, we need to start over"). Under our configuration this is expected and harmless, which is why we leave it.
