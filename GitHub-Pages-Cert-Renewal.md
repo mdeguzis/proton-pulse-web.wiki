@@ -1,6 +1,21 @@
-# Certificates (GitHub Pages behind Cloudflare)
+# Certificates (GitHub Pages behind Cloudflare) — RETIRED
 
-How TLS works for `www.proton-pulse.com`, how it is configured, and how to check it. The site is GitHub Pages served through the Cloudflare proxy.
+> **This page is deprecated as of #362.** `www.proton-pulse.com` and `staging.proton-pulse.com` are now served directly from Cloudflare Pages. There is only ONE TLS certificate in play (Cloudflare-managed, auto-renewed); the GitHub Pages origin cert / `bad_authz` ACME dance does not exist in the new setup.
+>
+> **Do not follow the walkthrough below unless you are executing an emergency rollback to GitHub Pages** (see the [Rollback to GitHub Pages](Web-Deploy-Workflow#rollback-to-github-pages) section of Web-Deploy-Workflow). The page is preserved verbatim because the rollback path still needs it and no one wants to reconstruct these steps at 2am.
+>
+> Retired pieces:
+> - `scripts/renew-github-pages-cert.sh` -- deleted in #362.
+> - `make renew-certificate` target -- removed from Makefile.
+> - Two-cert display on the public status page -- collapsed to a single-cert card in `js/status/main.js`. The cert-monitor cron still writes `cert-status.json` for the burndown graph, now with the `edge` cert only.
+>
+> For the current cert story see the Status Page card and Web-Deploy-Workflow. What remains below is historical.
+
+---
+
+## The two-hop model (historical, pre-#362)
+
+How TLS worked for `www.proton-pulse.com` while it was on GitHub Pages behind the Cloudflare proxy.
 
 ## The two-hop model
 

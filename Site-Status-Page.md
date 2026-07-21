@@ -35,7 +35,7 @@ The old `.github/workflows/edge-fn-health.yml` (running `scripts/check-edge-fn-h
 2. It pings every tracked Supabase edge function with an OPTIONS request (the CORS preflight, which every deployed function answers quickly regardless of auth state).
 3. For each function it records: response HTTP status, latency in ms, an ISO timestamp, and a derived status (`operational` / `degraded` / `down`).
 4. It writes the aggregated payload (same shape as the old `edge-status.json`) to Workers KV under the `edge-status` key, and appends each function's latency onto a rolling 7-day history under `edge-status-history`.
-5. The worker's `fetch()` handler serves that payload as JSON with CORS for `www.proton-pulse.com` and `mdeguzis.github.io`, so prod and staging read the same live data.
+5. The worker's `fetch()` handler serves that payload as JSON with CORS for the site's real origins: `https://www.proton-pulse.com` (prod), `https://staging.proton-pulse.com` (CF Pages staging), and `https://mdeguzis.github.io` (retired GH Pages staging kept for rollback). If a request comes in from an origin not on the list the worker falls back to the first entry (prod), which is what caused the "JSON.parse: unexpected character" error on staging after the CF Pages migration until #362 added the new origin. Regression test in `tests/edgeStatusWorker.test.js` pins the full list.
 
 The worker needs one plain var and one secret (set in `wrangler.toml` / `wrangler secret put`):
 

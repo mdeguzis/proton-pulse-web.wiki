@@ -56,6 +56,21 @@ local changes -> pre-push checks -> push to staging -> staging deploy -> staging
 
 Production (`main`) is never touched until staging has been reviewed and the PR has been approved. Branch protection on `main` requires 1 approved review and a passing `test` CI check before any merge can proceed.
 
+### Hosting: Cloudflare Pages (as of #362)
+
+The site was migrated off GitHub Pages onto Cloudflare Pages. Two projects:
+
+| Environment | CF Pages project | Custom domain |
+|---|---|---|
+| Staging | `proton-pulse-web-staging` | `staging.proton-pulse.com` |
+| Production | `proton-pulse-web` | `www.proton-pulse.com` |
+
+Per-game data buckets (~187k files) live in the R2 bucket `proton-pulse-data`, served at `data.proton-pulse.com`. The Pages projects only host the shell + a few dozen small top-level JSON files.
+
+**Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
+
+The retired GitHub Pages deploy path (`gh-pages` branch + `pages-build-deployment`) is kept as a rollback option only; see [Rollback to GitHub Pages](#rollback-to-github-pages).
+
 ---
 
 ## Before you start
@@ -128,21 +143,25 @@ Watch CI at: https://github.com/mdeguzis/proton-pulse-web/actions
 
 ## Step 3: deploy to staging site
 
-```bash
-make gh-staging
-```
+**Nothing to run.** The push to `staging` in Step 2 auto-triggers `publish-shell.yml` for any user-facing file change. Within ~1-2 minutes the shell lands on `staging.proton-pulse.com`.
 
-This triggers `update-data.yml` with `staging_only=true`. The workflow checks out the `staging` branch and copies all shell files to the staging repo's `gh-pages` branch via orphan commit (no shared history with production's `gh-pages`).
-
-The target prints the Actions run URL and the staging preview URL when it fires.
-
-Staging site: https://mdeguzis.github.io/proton-pulse-web-staging/
-
-After triggering, wait for the run to finish before reviewing. Watch the run:
+Check the run via the **Deployments** admin tab (`admin.html`) or:
 
 ```bash
-make gh-run-watch
+gh run list --repo mdeguzis/proton-pulse-web --workflow="Publish Shell to Cloudflare Pages" --limit 3
 ```
+
+Live staging: **https://staging.proton-pulse.com/**
+
+If you need to force a re-deploy without a new commit (e.g. after fixing a CF secret out-of-band):
+
+```bash
+make cf-staging      # dispatches publish-shell.yml against staging
+```
+
+### Legacy targets
+
+`make gh-staging` still exists and deploys to the retired `mdeguzis.github.io/proton-pulse-web-staging` GitHub Pages repo (that URL now 301-redirects, so the deploy has no visible effect). Kept as a rollback path only -- see [Rollback to GitHub Pages](#rollback-to-github-pages).
 
 ---
 
@@ -180,23 +199,33 @@ The user reviews the PR, approves it, and merges it. Only after the merge does p
 
 ## Step 6: promote to production
 
-After the PR is merged to `main`:
+**Nothing to run.** The merge into `main` from Step 5 is itself a push that auto-triggers `publish-shell.yml` against main. The shell lands on `www.proton-pulse.com` within ~1-2 minutes.
+
+Check the run via the admin **Deployments** tab or:
 
 ```bash
-make gh-pages-only
+gh run list --repo mdeguzis/proton-pulse-web --workflow="Publish Shell to Cloudflare Pages" --limit 3
 ```
 
-This deploys the current `main` branch content to the live site without re-running the data pipeline. Before firing the workflow it verifies that the staging site is in sync with `origin/staging` -- if staging is behind, it will refuse and print the SHA mismatch.
+Live site: **https://www.proton-pulse.com/**
 
-Watch the run:
+Confirm on the about page that the SHA matches `main`'s tip. Post the run URL as a follow-up comment on the issue and close it.
+
+### Version guard
+
+`scripts/publish-cloudflare.sh` fetches the live `version.json` before deploying and compares the deployed_at timestamp to the git commit's ISO (normalized to UTC via `date -d -u`). If the commit is OLDER than what is already live, the deploy is SKIPPED with `exit 0`. This catches the pipeline-with-stale-checkout race where a long finalize run finishes after a fresh shell push and would otherwise overwrite it.
+
+### Manual force
+
+If you need to dispatch prod manually (e.g. after fixing a CF secret and no new commit is available):
 
 ```bash
-make gh-run-watch
+make cf-prod        # dispatches publish-shell.yml against main
 ```
 
-Live site: https://www.proton-pulse.com/
+### Legacy target
 
-Post the production run URL as a follow-up comment on the issue and close it.
+`make gh-pages-only` still exists and deploys to the `gh-pages` branch of the main repo. GitHub Pages will still build that branch, but the DNS for `www.proton-pulse.com` now points at CF Pages so the gh-pages deploy is only reachable via the `mdeguzis.github.io/proton-pulse-web/` URL. Kept as a rollback option -- see [Rollback to GitHub Pages](#rollback-to-github-pages).
 
 ---
 
@@ -246,10 +275,16 @@ The `staging_with_finalize` mode reuses the sharded chunk state saved to `gh-pag
 | Workflow | Trigger | What it does |
 |---|---|---|
 | CI (`ci.yml`) | push to main/staging, daily | Jest + coverage, Supabase schema/RLS tests |
-| Update ProtonDB Data (`update-data.yml`) | manual dispatch, staging/prod deploy targets | Data pipeline and/or deploy to gh-pages |
+| **Publish Shell to Cloudflare Pages (`publish-shell.yml`)** | **push to main/staging (path-filtered), manual dispatch** | **Fast shell-only CF Pages deploy (~1-2 min). Handles the day-to-day "my push is now live" path.** |
+| Update ProtonDB Data (`update-data.yml`) | manual dispatch, cron, staging/prod deploy targets | Full data pipeline. Deploys to CF Pages by default (`deploy_target=cloudflare`) via `publish-cloudflare.sh`. `ghpages` option kept as rollback. |
+| Deploy Cloudflare Workers (`deploy-worker.yml`) | push to workers/**, manual dispatch | Wrangler deploy of the pp-edge-status worker |
+| Deploy Cloudflare Functions (`deploy-functions.yml`) | push to supabase/functions/**, manual dispatch | Deploys Supabase edge functions |
+| Cert Monitor (`cert-monitor.yml`) | every 6 hours | Reads the served TLS cert, writes cert-status.json + cert-history.json to gh-pages (still the source of truth; `publish-cloudflare.sh` copies these into the CF Pages deploy) |
 | Content Moderation (`content-moderation.yml`) | scheduled | Scans submitted reports for banned phrases |
-| Sync staging repo (`sync-staging-main.yml`) | push to main/staging, daily | Mirrors branch to staging repo |
-| pages-build-deployment | automatic on gh-pages push | GitHub Pages build for the live site |
+| Sync staging repo (`sync-staging-main.yml`) | push to main/staging, daily | Mirrors branch to the retired staging repo (kept as rollback) |
+| pages-build-deployment | automatic on gh-pages push | GitHub Pages build for the retired live site (rollback only) |
+
+`publish-shell.yml` and the finalize job in `update-data.yml` share a concurrency group `cf-pages-<project>` with `cancel-in-progress: false`. Deploys to the same CF Pages project queue behind each other rather than racing.
 
 Badges for all workflows are in the README.
 
@@ -280,3 +315,16 @@ FORCE_DEPLOY=1 make gh-pages-only
 ```
 
 Use this sparingly. It bypasses the staging SHA check entirely.
+
+---
+
+## Rollback to GitHub Pages
+
+The GitHub Pages deploy path is preserved as a rollback if Cloudflare Pages goes down or a CF-side regression forces us to revert. Steps:
+
+1. **Dispatch the pipeline with `deploy_target=ghpages`** via workflow_dispatch (Actions -> Update ProtonDB Data -> Run workflow). This deploys shell + data to the `gh-pages` branch of the main repo.
+2. **Repoint DNS at Cloudflare** so `www.proton-pulse.com` -> the GitHub Pages IPs (`185.199.108-111.153`) instead of the CF Pages worker route.
+3. **Set Cloudflare SSL/TLS mode back to Full (non-strict).** Full (Strict) will 526 against GitHub Pages' Let's Encrypt cert because Cloudflare cannot validate it while proxied.
+4. If the GH Pages cert has expired during the CF-only window, follow the retired `GitHub-Pages-Cert-Renewal` walkthrough (kept in the wiki for exactly this scenario).
+
+Reverse the steps to return to CF Pages. Keep the rollback window short -- staying on GH Pages long-term reintroduces the origin-cert saga that motivated the migration.

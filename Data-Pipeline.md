@@ -239,7 +239,7 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | File | Script | Purpose |
 |---|---|---|
 | `data/{appId}/` | `finalize.py` | Per-game ProtonDB + Pulse report year-bucket files |
-| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount, appType]` rows. Primary index: real data + Epic/GOG catalogs + Steam stubs filtered to ProtonDB-known apps |
+| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount, appType, releaseYear, delisted, adult, trend, acStatus, acVendors]` rows. Primary index: real data + Epic/GOG catalogs + Steam stubs filtered to ProtonDB-known apps. Columns 10 + 11 (acStatus, acVendors) are populated by `anti_cheat.py` for Steam apps present in the AreWeAntiCheatYet dataset. |
 | `search-index-steam-extended.json` | `finalize.py` | Long-tail Steam catalog stubs not in the primary index (no ProtonDB gate). Lazy-loaded by the grouped search page only. See [Extended Steam Index](#extended-steam-index) |
 | `recent-reports.json` | `finalize.py` | Top 100 games sorted by most recent report timestamp |
 | `most_played.json` | `most_played.py` | Steam's current top charts with ProtonDB tier, rated + unrated + catalog-only buckets |
@@ -247,6 +247,8 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `game-images.json` | `game_images.py` | `{ appId: url }` for games where the standard CDN header URL 404s (hashed paths) |
 | `game-images-cache.json` | `game_images.py` | Unified probe cache tracking status + probed date per app ID |
 | `release-years-cache.json` | `release_years.py` | `{ appId: year }` cache for Steam apps whose titles collide with another game's. Release dates never change, so this accumulates over time (#109 committed to gh-pages so the 200/run probe cap isn't burned from scratch on every run). |
+| `anti-cheat.json` | `anti_cheat.py` | `{ steamAppId: { status, vendors[] } }` mirror of AreWeAntiCheatYet (CC-BY). Consumed by the plugin + game-page metadata modal for a per-game AC badge (#242). Statuses lowercased to `supported`/`running`/`broken`/`denied`/`planned`. |
+| `anti-cheat-cache.json` | `anti_cheat.py` | Same data plus `fetched_at` timestamp so the enricher can rate-limit itself to the upstream freshness window (12h TTL). Falls back to the on-disk cache when the upstream is unreachable so a bad network run never wipes the enrichment. |
 | `stats.json` | `stats.py` | Aggregate counts for the /stats page |
 
 ### Steam Catalog Stub Pages

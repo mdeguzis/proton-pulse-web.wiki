@@ -36,10 +36,13 @@ Tools:
 ### Live infrastructure
 
 - Domain: `proton-pulse.com` (through Cloudflare).
-- Site: `https://www.proton-pulse.com` served from GitHub Pages of `mdeguzis/proton-pulse-web` (`gh-pages` branch).
-- Staging: `https://mdeguzis.github.io/proton-pulse-web-staging` served from GitHub Pages of `mdeguzis/proton-pulse-web-staging`.
+- Site: `https://www.proton-pulse.com` served directly from Cloudflare Pages project `proton-pulse-web` (post-#362).
+- Staging: `https://staging.proton-pulse.com` served from Cloudflare Pages project `proton-pulse-web-staging`.
+- Per-game data: R2 bucket `proton-pulse-data` bound to `https://data.proton-pulse.com` (public GET, CORS open).
+- Edge worker: `pp-edge-status` on Cloudflare Workers, powers the status page probe.
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
 - Discord server: check pinned invite `https://discord.gg/UdPaEsMtd`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
+- GH Pages plumbing (`gh-pages` branch + `mdeguzis/proton-pulse-web-staging` repo) is preserved as the rollback path only. Nothing points to it in the live config.
 
 ### Security scanner + moderation infrastructure
 
@@ -88,7 +91,11 @@ gh label create content-moderation-review --repo mdeguzis/proton-pulse-web \
 | `SUPABASE_TOKEN` | Personal Access Token for `supabase` CLI + Management API | Supabase console -> Account -> Access Tokens |
 | `BACKUP_HMAC_SECRET` | Signs the backup tarballs | Generate: `openssl rand -hex 32` |
 | `BACKUP_REPO_TOKEN` | Push access to `proton-pulse-data-backup` | GitHub fine-grained PAT, Contents: R/W on the backup repo |
-| `STAGING_DEPLOY_TOKEN` | Push access to `proton-pulse-web-staging` | GitHub fine-grained PAT, Contents: R/W on the staging repo |
+| `STAGING_DEPLOY_TOKEN` | Push access to `proton-pulse-web-staging` (rollback path only, GH Pages) | GitHub fine-grained PAT, Contents: R/W on the staging repo |
+| `CLOUDFLARE_API_TOKEN` | CF Pages Edit + Workers Scripts Write + R2 Bucket Item Write on `proton-pulse-data` | Cloudflare dashboard -> My Profile -> API Tokens |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID (not the token) | Cloudflare dashboard -> right sidebar on any Pages or Workers page |
+| `R2_ACCESS_KEY_ID` | R2 access key for the pipeline data upload | Cloudflare dashboard -> R2 -> Manage R2 API Tokens |
+| `R2_SECRET_ACCESS_KEY` | Paired secret for the above | Same |
 | `DISCORD_WEBHOOK_ANNOUNCE` | `#announcements` channel | Discord -> Server -> Integrations -> Webhooks |
 | `DISCORD_WEBHOOK_BACKUPS` | Backup channel | Same |
 | `DISCORD_WEBHOOK_BUILDS` | CI failures channel | Same |
@@ -145,22 +152,40 @@ Populate every secret from the Phase 1 table into `mdeguzis/proton-pulse-web` ->
 
 Recreate the `content-moderation-review` label in `mdeguzis/proton-pulse-web` (see the Security scanner + moderation infrastructure section above for the `gh label create` command). Without the label, the aux moderation scanner cannot open issues.
 
-### 2.3 Domain + DNS + Pages
+### 2.3 Domain + DNS + Pages (Cloudflare Pages, post-#362)
 
 1. Ensure `proton-pulse.com` is on Cloudflare.
+2. Create two Cloudflare Pages projects in the CF dashboard:
+   - `proton-pulse-web-staging` (custom domain: `staging.proton-pulse.com`)
+   - `proton-pulse-web` (custom domain: `www.proton-pulse.com`)
+3. Create the R2 bucket `proton-pulse-data` and bind the custom domain `data.proton-pulse.com` to it (CORS: allow GET from any origin).
+4. In the Cloudflare API Tokens dashboard, create a token with these permissions:
+   - Cloudflare Pages: Edit (both accounts)
+   - Workers Scripts: Write + Read (entire account)
+   - R2 Storage Bucket Item: Write (scoped to proton-pulse-data)
+5. Add the token as GitHub Actions secret `CLOUDFLARE_API_TOKEN`. Also add `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (R2 credentials come from the CF R2 dashboard, NOT the API token).
+6. Add the Supabase edge fn secret `STAGING_URL=https://staging.proton-pulse.com` so Steam OAuth callbacks from staging land back on staging instead of prod. `SITE_URL` stays as `https://www.proton-pulse.com` (see the `project_supabase_site_url.md` memory).
+7. Update the CF Worker `pp-edge-status`'s `ALLOWED_ORIGINS` array in `workers/edge-status/index.js` if any origin has changed; deploy via `make deploy-worker`.
+8. First push to `main` triggers `publish-shell.yml`, which deploys the shell to CF Pages.
+
+### 2.3.1 Rollback path (GitHub Pages)
+
+The GitHub Pages plumbing is preserved as rollback. To activate:
+1. Repoint `www` DNS to the GitHub Pages IPs (`185.199.108-111.153`).
 2. In `mdeguzis/proton-pulse-web` -> Settings -> Pages -> Custom domain: set `www.proton-pulse.com`.
-3. In Cloudflare DNS: CNAME `www` -> `mdeguzis.github.io` (proxy off during initial cert issuance).
-4. Wait for GitHub's cert to be issued, then flip Cloudflare proxy back on.
-5. Update the memory (`project_supabase_site_url.md`) if the URL ever changes.
+3. Wait for GitHub's cert to be issued, then flip Cloudflare proxy back on with SSL mode = Full (non-strict).
+4. Dispatch `update-data.yml` with `deploy_target=ghpages` to populate the `gh-pages` branch.
 
 ### 2.4 Rebuild pipeline state
 
-The site's initial gh-pages needs a fresh data build:
+The initial CF Pages deploy needs data. Dispatch the full pipeline (deploys to CF Pages by default post-#362):
 
 ```bash
 gh workflow run update-data.yml --repo mdeguzis/proton-pulse-web
 gh run watch --repo mdeguzis/proton-pulse-web
 ```
+
+For the R2 bucket, the first pipeline run syncs all ~187k per-game data files. Wall time ~30 min for the sync alone. If the pipeline succeeds but R2 is empty at the end, check the `CLOUDFLARE_API_TOKEN` has R2 Bucket Item: Write on `proton-pulse-data` specifically.
 
 ## Phase 3 - data import
 
@@ -193,7 +218,14 @@ supabase storage cp --project-ref "$SUPABASE_PROJECT_REF" \
   --recursive ./author_avatars/ supabase://author-avatars/
 ```
 
-### 3.3 gh-pages site import
+### 3.3 Data restore (R2 + gh-pages backup)
+
+The `latest-site.tar.gz` tarball is a snapshot of the pre-#362 `gh-pages` layout. In the CF Pages era it is not what the live site reads (that's the R2 bucket + the CF Pages shell). Use it for:
+
+- **Rollback**: repush the tarball to `gh-pages` and follow section 2.3.1 to activate GitHub Pages.
+- **Cold-start R2**: dispatch `update-data.yml` (see 2.4). The pipeline probes fresh and uploads to R2, so the tarball is not strictly required. Use it only if you need the historical exact snapshot.
+
+Rollback restore:
 
 ```bash
 git clone --depth 1 git@github.com:<yourorg>/proton-pulse-web.git ghp
