@@ -251,6 +251,8 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `anti-cheat-cache.json` | `anti_cheat.py` | Same data plus `fetched_at` timestamp so the enricher can rate-limit itself to the upstream freshness window (12h TTL). Falls back to the on-disk cache when the upstream is unreachable so a bad network run never wipes the enrichment. |
 | `pcgamingwiki.json` | `pcgamingwiki.py` | `{ steamAppId: { os[], engine } }` distilled from the PCGamingWiki Cargo API (#377 slice 1). `os` is a lowercased list from `windows`, `os x`, `linux`, `dos`; `engine` is the first entry from PGWiki's `Engines_used` field. Content is CC BY-NC-SA 3.0 -- any user-facing surface must credit PCGamingWiki. |
 | `pcgamingwiki-cache.json` | `pcgamingwiki.py` | Same data plus `fetched_at` timestamp for a weekly TTL. Falls back to the on-disk cache when PGWiki is unreachable. `PCGAMINGWIKI_FORCE_REFRESH=1` env var bypasses the TTL. |
+| `pcgwiki-catalog.json` | `pcgamingwiki_catalog.py` | `{ "pgwiki:<slug>": { name, engine, developers[], publishers[], release_year, os[], wiki_url } }` for PCGamingWiki-only games (#377 slice 3): entries with no Steam_AppID, no GOGcom_ID, and a Windows build. Merged into `search-index.json` as stub rows so users can submit compat reports against abandonware / classics. DOS-only entries excluded. |
+| `pcgwiki-catalog-cache.json` | `pcgamingwiki_catalog.py` | Same catalog plus `fetched_at` timestamp for a weekly TTL. On-disk fallback when PGWiki is unreachable. |
 | `stats.json` | `stats.py` | Aggregate counts for the /stats page |
 
 ### Steam Catalog Stub Pages
