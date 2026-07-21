@@ -239,7 +239,7 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | File | Script | Purpose |
 |---|---|---|
 | `data/{appId}/` | `finalize.py` | Per-game ProtonDB + Pulse report year-bucket files |
-| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount, appType, releaseYear, delisted, adult, trend, acStatus, acVendors]` rows. Primary index: real data + Epic/GOG catalogs + Steam stubs filtered to ProtonDB-known apps. Columns 10 + 11 (acStatus, acVendors) are populated by `anti_cheat.py` for Steam apps present in the AreWeAntiCheatYet dataset. |
+| `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount, appType, releaseYear, delisted, adult, trend, replacedBy, steamType, acStatus, acVendors, pgwOs, pgwEngine]` rows. Primary index: real data + Epic/GOG catalogs + Steam stubs filtered to ProtonDB-known apps. Columns are populated by dedicated enrichers -- col 10 by `game_images.py`, col 11 by `steam_type.py`, cols 12 + 13 by `anti_cheat.py`, cols 14 + 15 by `pcgamingwiki.py`. Any row can be shorter than 16 columns if the corresponding enricher had no data for that appid. |
 | `search-index-steam-extended.json` | `finalize.py` | Long-tail Steam catalog stubs not in the primary index (no ProtonDB gate). Lazy-loaded by the grouped search page only. See [Extended Steam Index](#extended-steam-index) |
 | `recent-reports.json` | `finalize.py` | Top 100 games sorted by most recent report timestamp |
 | `most_played.json` | `most_played.py` | Steam's current top charts with ProtonDB tier, rated + unrated + catalog-only buckets |
@@ -249,6 +249,8 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `release-years-cache.json` | `release_years.py` | `{ appId: year }` cache for Steam apps whose titles collide with another game's. Release dates never change, so this accumulates over time (#109 committed to gh-pages so the 200/run probe cap isn't burned from scratch on every run). |
 | `anti-cheat.json` | `anti_cheat.py` | `{ steamAppId: { status, vendors[] } }` mirror of AreWeAntiCheatYet (CC-BY). Consumed by the plugin + game-page metadata modal for a per-game AC badge (#242). Statuses lowercased to `supported`/`running`/`broken`/`denied`/`planned`. |
 | `anti-cheat-cache.json` | `anti_cheat.py` | Same data plus `fetched_at` timestamp so the enricher can rate-limit itself to the upstream freshness window (12h TTL). Falls back to the on-disk cache when the upstream is unreachable so a bad network run never wipes the enrichment. |
+| `pcgamingwiki.json` | `pcgamingwiki.py` | `{ steamAppId: { os[], engine } }` distilled from the PCGamingWiki Cargo API (#377 slice 1). `os` is a lowercased list from `windows`, `os x`, `linux`, `dos`; `engine` is the first entry from PGWiki's `Engines_used` field. Content is CC BY-NC-SA 3.0 -- any user-facing surface must credit PCGamingWiki. |
+| `pcgamingwiki-cache.json` | `pcgamingwiki.py` | Same data plus `fetched_at` timestamp for a weekly TTL. Falls back to the on-disk cache when PGWiki is unreachable. `PCGAMINGWIKI_FORCE_REFRESH=1` env var bypasses the TTL. |
 | `stats.json` | `stats.py` | Aggregate counts for the /stats page |
 
 ### Steam Catalog Stub Pages
