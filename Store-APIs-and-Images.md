@@ -2,6 +2,25 @@
 
 How the pipeline and the web app fetch game data and header images from each supported storefront. Living document; update in the same session as any pipeline change that touches a store API.
 
+## Canonical IDs and store types
+
+Every game in Proton Pulse has a canonical `app_id`. The prefix (or lack thereof) tells you which store it came from. Kept in lockstep across the pipeline and the frontend:
+
+| Prefix | Store type | Example | Source |
+|---|---|---|---|
+| bare digits | `steam` | `220` | Steam appid |
+| `gog:<id>` | `gog` | `gog:1207658691` | GOG productId |
+| `epic:<namespace>` | `epic` | `epic:orion` | Epic namespace |
+| `pgwiki:<slug>` | `pgwiki` | `pgwiki:The_Chronicles_of_Riddick:_Escape_from_Butcher_Bay` | PCGamingWiki page name (spaces -> underscores, MediaWiki convention) |
+
+Adding a new prefix requires updates in lockstep -- if you skip any, cards and submits get misclassified silently:
+
+- `scripts/pipeline/common.py::app_type_from_id` + `is_valid_app_id`
+- `js/app/config.js::appTypeFromAppId` + `STORE_LABELS`
+- `js/submit/main.js` `storeGuess` subtitle
+- `css/shared/cards.css` `.game-card-store-pill--<store>` color
+- `js/app/lib/steam-img.js` non-Steam branch (if the store has no CDN of its own)
+
 ## Steam
 
 ### appdetails (metadata + header URL)
@@ -73,7 +92,7 @@ Not every search-index row hits appdetails. Cost tradeoff:
 
 `is_adult_app_cached(app_id)` in `common.py` is the read-only variant used by the extended-index enrichment path: returns `None` on cache miss so the caller can decide whether to spend the per-run budget. Stale negatives (past the short TTL) are treated as misses to self-heal poisoned entries (#185). Full-catalog enrichment (#176) shipped as gradual pass; expand the hint regex when new false-negatives surface between full-cache cycles.
 
-### Header image URL chain
+### Header image URL chain (Steam)
 
 Steam header images live at multiple CDNs. The frontend walks the chain on 404 (see `js/app/lib/steam-img.js`):
 
@@ -83,6 +102,17 @@ Steam header images live at multiple CDNs. The frontend walks the chain on 404 (
 4. **Hashed URL** from `game-images.json` — the pipeline finds the current asset hash via appdetails (`data.header_image`) when the canonical path 404s and stores the hashed URL there. Format: `.../steam/apps/<id>/<sha>/header.jpg`.
 5. **SteamGridDB URL** from `game-images.json` — the pipeline falls through to SGDB when the standard CDN 404s AND appdetails has no header (usually delisted / freshly-missing apps). Community-contributed artwork; requires `SGDB_API_KEY` set. See the SGDB section below.
 6. Hidden if all five fail.
+
+### Header image URL chain (non-Steam: gog / epic / pgwiki)
+
+Same file drives GOG, Epic, and PCGamingWiki entries. Chain order matches Steam's philosophy: cheap first, expensive last, session-cached where each tier is a round trip.
+
+1. **`nonsteam-images.json`** — pipeline-published cover URL for the canonical id. GOG entries have this because `gog_catalog.py` writes them; Epic entries have it from `epic_catalog.py`; PGWiki entries usually do NOT (PCGamingWiki doesn't publish a header CDN we can rely on, so the row is empty by default).
+2. **Same-title Steam CDN** (#375) — normalize the row's title (same tokenizer as `search-match.js`), look for a bare-digit Steam id in `search-index.json` with the same normalized title, reuse its Cloudflare header URL. Free, no round trip; catches multi-store releases like Cyberpunk on GOG / Divinity: Original Sin on both stores.
+3. **SGDB via `image-refetch` edge fn** (#375) — POST `source=sgdb_search` with the row title + `dimensions=920x430,600x900,460x215`. Takes the first grid. Session-cached per canonical id in `sessionStorage` under `pp:steam-img:sgdb-lookup:v1` (including known misses) so a browse grid of many non-Steam cards only pays one round trip per unique id.
+4. Hidden placeholder if all three miss.
+
+Each successful tier bumps a distinct counter on `window.__imgRouteCounts` (`nonsteam-images-json`, `steam-title-match`, `sgdb-title-match`, `hidden`) for the admin analytics panel.
 
 ### Admin overrides
 
@@ -120,7 +150,7 @@ Community-contributed artwork DB. Used as the **last-resort fallback** — only 
   - `GET /grids/game/<game_id>?dimensions=460x215&types=static` → `{ data: [{ url, mime, ... }] }`. We ask for header-shaped static grids only (460x215 matches Steam's header ratio; static excludes animated). Prefer PNG over JPG.
 - Pipeline behavior: on fallback trigger, `_fetch_sgdb_header(app_id)` returns the top-voted URL (PNG-preferred), which then goes through `_url_is_ok` verification before landing in `game-images.json` with `status='sgdb'`.
 - Silent on any failure: no API key, HTTP error, empty result, or 404 on the returned URL all fall through to `status='missing'` (same behaviour as before SGDB was wired).
-- Non-Steam (GOG / Epic) SGDB integration is **not** in the pipeline yet — SGDB doesn't have first-class id lookup for those stores; needs a title-search path. Tracked as follow-up.
+- **Frontend runtime fallback for non-Steam (#375)**. Independent of the pipeline SGDB pass. `js/app/lib/steam-img.js` calls the anonymous `sgdb_search` action on the `image-refetch` edge fn using the row title (from `search-index.json`). Requests widescreen-preferred dimensions (`920x430,600x900,460x215`), takes the first grid. Session-cached per canonical id (including misses) so a browse grid of dozens of GOG/Epic/PGWiki cards only pays one round trip per unique id. Runs only after the other tiers all miss (nonsteam-images.json -> same-title Steam CDN). Bumps `sgdb-title-match` on `window.__imgRouteCounts`.
 
 ## GOG
 
@@ -156,12 +186,71 @@ Community-contributed artwork DB. Used as the **last-resort fallback** — only 
 - Written to `nonsteam-images.json` keyed by `epic:<namespace>`.
 - No fallback CDN.
 
+## PCGamingWiki (Cargo API)
+
+Two independent uses in the pipeline. Both hit the same MediaWiki Cargo API and share a per-page 500-row limit + weekly on-disk cache. Not a store in the retail sense -- no store URL, no boxart CDN -- but it is a canonical source for PC game metadata and appears as a first-class "source" for stub entries with no Steam/GOG/Epic presence.
+
+### Endpoint
+
+- Base: `https://www.pcgamingwiki.com/w/api.php`
+- Auth: none. `origin=*` required on any browser-side query so PGWiki returns CORS headers.
+- User-Agent: `proton-pulse-web/pipeline (+https://www.proton-pulse.com)` -- MediaWiki API etiquette; a blank UA can 403.
+- Table: `Infobox_game`. Real field names (verified against the live schema, docs drift):
+  - `Steam_AppID` -- virtual list field. Bulk WHERE must use `Steam_AppID__full IS NOT NULL AND Steam_AppID__full != ''`.
+  - `GOGcom_ID` -- same pattern with `__full`.
+  - `Engines` -- scalar comma-list, values prefixed with `Engine:` (e.g. `Engine:Source,Engine:Unity`).
+  - `Available_on` -- scalar comma-list of OS strings (`Windows,OS X,Linux,DOS`).
+  - `Released_Windows` / `Released_Linux` / `Released_OS_X` / `Released_DOS` -- per-OS dates.
+  - `Developers` / `Publishers` -- comma-lists prefixed with `Company:`.
+- Cargo rejects field aliases that start with underscore. Every projection is aliased (`_pageName=page`, `Steam_AppID=appId`, `Engines=engines`, `Available_on=available`, etc).
+
+### Use 1: enrich existing Steam entries (#377 slice 1)
+
+`scripts/pipeline/pcgamingwiki.py`
+
+- Pulls every `Infobox_game` row that has a `Steam_AppID`.
+- Writes cols 14 + 15 on the matching search-index row: `pgw_os` (lowercased list from whitelist windows / os x / linux / dos) and `pgw_engine` (namespace prefix stripped).
+- Bundle rows (`Steam_AppID = "220,219,323140,466270,290930"` on the Half-Life 2 page) fan out -- every listed appid inherits the enrichment.
+- Cache: `pcgamingwiki-cache.json`, 7d TTL. On network / API failure, falls back to the on-disk cache so a broken PGWiki day never wipes the enrichment.
+- Published: `pcgamingwiki.json` (`{ steamAppId: { os[], engine } }`).
+- Consumers: `js/app/components/game-page.js` Metadata modal (renders under Anti-cheat with attribution link).
+
+### Use 2: PGWiki-only catalog entries (#377 slice 3)
+
+`scripts/pipeline/pcgamingwiki_catalog.py`
+
+- Pulls every `Infobox_game` row where `Steam_AppID__full` is empty, `GOGcom_ID__full` is empty, AND `Available_on HOLDS "Windows"`.
+- DOS-only entries excluded on purpose (Proton does not play DOS).
+- Merges each as a new stub row in `search-index.json`, canonical id `pgwiki:<slug>` where slug = `_pageName.replace(' ', '_')` (mirrors MediaWiki's URL scheme).
+- Stub row shape (16 cols) mirrors the enriched rows: tier=`pending`, 0 reports, `source='pgwiki'`, releaseYear from `Released_Windows`, pgw_os=`["windows"]`, engine from `Engines`.
+- Published: `pcgwiki-catalog.json` (`{ "pgwiki:<slug>": { name, engine, developers[], publishers[], release_year, os[], wiki_url } }`).
+- Cache: `pcgwiki-catalog-cache.json`, 7d TTL. Same fallback discipline.
+
+### License
+
+Content is CC BY-NC-SA 3.0. Any user-facing surface that shows PGWiki data must credit PCGamingWiki and link back to the source page. Enforced at:
+
+- `js/app/components/game-page.js` Metadata modal (attribution line under the OS chips).
+- `js/app/lib/pcgamingwiki.js` `pcgamingwikiSearchUrl(title)` helper points back to the search page for the entry.
+
+### Admin inspection
+
+`admin.html` -> API Explorer -> PCGamingWiki tab. Three endpoints for iterating on Cargo query shapes without a pipeline re-run:
+
+- `pcgw_by_appid` -- Infobox_game WHERE Steam_AppID HOLDS "<id>"
+- `pcgw_by_title` -- Infobox_game WHERE _pageName LIKE "%<term>%" -- returns up to 20 rows; clickable results index drills into a specific match.
+- `pcgw_table_fields` -- cargofields introspection for any Cargo table (defaults to Infobox_game).
+
+Fetch runs client-side direct to pcgamingwiki.com; CSP `connect-src` on `admin.html` includes `https://www.pcgamingwiki.com`.
+
 ## Data files summary
 
 | File | Written by | Keyed by | Value |
 |------|------------|----------|-------|
 | `game-images.json` | `game_images.py` (pipeline) | Steam appId | Hashed header URL for apps where the canonical path 404s |
-| `nonsteam-images.json` | `game_images.py` + catalog scripts | `gog:<id>` or `epic:<namespace>` | Store CDN URL for GOG/Epic games |
+| `nonsteam-images.json` | `game_images.py` + catalog scripts | `gog:<id>`, `epic:<namespace>`, or `pgwiki:<slug>` | Store CDN URL for non-Steam games. `pgwiki:` entries usually have no cover -- the frontend fallback chain (same-title Steam CDN -> SGDB via image-refetch) fills in. |
+| `pcgamingwiki.json` | `pcgamingwiki.py` (pipeline, #377 slice 1) | Steam appId | `{ os[], engine }` distilled from PCGamingWiki. Powers the Metadata modal section on the game page. |
+| `pcgwiki-catalog.json` | `pcgamingwiki_catalog.py` (pipeline, #377 slice 3) | `pgwiki:<slug>` | `{ name, engine, developers[], publishers[], release_year, os[], wiki_url }` for PCGamingWiki-only stub entries. |
 | `steam-catalog.json` | `most_played.py` | Steam appId | Title for catalog-only apps (in Steam charts but not in the ProtonDB signal export) |
 | `.cache/steam-title-cache.json` | `common.py` (local, not deployed) | Steam appId | `{title, source, ts}` — 30d TTL |
 | `.cache/steam-content-descriptors-cache.json` | `common.py` (local, not deployed) | Steam appId | `{ids, ts}` — 30d TTL |
