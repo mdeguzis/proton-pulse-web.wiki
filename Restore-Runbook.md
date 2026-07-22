@@ -38,7 +38,9 @@ Tools:
 - Domain: `proton-pulse.com` (through Cloudflare).
 - Site: `https://www.proton-pulse.com` served directly from Cloudflare Pages project `proton-pulse-web` (post-#362).
 - Staging: `https://staging.proton-pulse.com` served from Cloudflare Pages project `proton-pulse-web-staging`.
-- Per-game data: R2 bucket `proton-pulse-data` bound to `https://data.proton-pulse.com` (public GET, CORS open).
+- Per-game data (prod): R2 bucket `proton-pulse-data` bound to `https://data.proton-pulse.com` (public GET, CORS open).
+- Per-game data (staging): R2 bucket `proton-pulse-data-staging` bound to `https://staging-data.proton-pulse.com` (post-#380 -- staging can no longer overwrite prod).
+- Backups: R2 bucket `proton-pulse-data-backups` bound to `https://backups.proton-pulse.com` (post-#381). Nightly tarball snapshots + a `latest.tar.gz` pointer.
 - Edge worker: `pp-edge-status` on Cloudflare Workers, powers the status page probe.
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
 - Discord server: check pinned invite `https://discord.gg/UdPaEsMtd`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
@@ -55,6 +57,8 @@ Non-obvious pieces that live in `.github/workflows/` and need to keep working af
 | `.grype.yaml` | Ignore rules: drop `go-module` + `github-action` findings (vendored inside the `supabase` npm CLI, not our runtime) | Removing this file re-floods Grype with 300+ false positives |
 | `.github/workflows/restore-drill-reminder.yml` | Quarterly cron opens the drill checklist issue | No drill issue on 1st of Jan/Apr/Jul/Oct |
 | `.github/workflows/security-monitor.yml` + `.github/scripts/security-monitor.mjs` | Hourly Supabase log check: auth spikes, 5xx rates, RLS denials, aggregate + per-IP 429s | New issues stop appearing when a real event lands |
+| `.github/workflows/backup-r2-snapshot.yml` + `scripts/backup-r2-snapshot.sh` | Daily 05:00 UTC tarball of `proton-pulse-data` -> `proton-pulse-data-backups` bucket. Populates `latest.tar.gz` + `snapshots/YYYY-MM-DD.tar.gz` (#381). | No new `latest.tar.gz` visible at `https://backups.proton-pulse.com/latest.tar.gz` |
+| `scripts/restore-r2-from-snapshot.sh` | Companion restore helper. Not a workflow -- run locally or in an ad-hoc job. See Phase 3.3a. |
 
 Content moderation lives in a sibling repo:
 
@@ -158,12 +162,16 @@ Recreate the `content-moderation-review` label in `mdeguzis/proton-pulse-web` (s
 2. Create two Cloudflare Pages projects in the CF dashboard:
    - `proton-pulse-web-staging` (custom domain: `staging.proton-pulse.com`)
    - `proton-pulse-web` (custom domain: `www.proton-pulse.com`)
-3. Create the R2 bucket `proton-pulse-data` and bind the custom domain `data.proton-pulse.com` to it (CORS: allow GET from any origin).
+3. Create **three** R2 buckets and bind a custom domain to each (CORS: allow GET from any origin on all three):
+   - `proton-pulse-data`          -> `data.proton-pulse.com`          (prod live data)
+   - `proton-pulse-data-staging`  -> `staging-data.proton-pulse.com`  (staging live data, #380)
+   - `proton-pulse-data-backups`  -> `backups.proton-pulse.com`       (tarball snapshots, #381)
 4. In the Cloudflare API Tokens dashboard, create a token with these permissions:
    - Cloudflare Pages: Edit (both accounts)
    - Workers Scripts: Write + Read (entire account)
-   - R2 Storage Bucket Item: Write (scoped to proton-pulse-data)
-5. Add the token as GitHub Actions secret `CLOUDFLARE_API_TOKEN`. Also add `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (R2 credentials come from the CF R2 dashboard, NOT the API token).
+   - Account Settings: Read (wrangler probes `/accounts` before every deploy; without this the deploy fails with error code 9109)
+   - R2 Storage Bucket Item: Write on **all three buckets** (or "all buckets" scope)
+5. Add the token as GitHub Actions secret `CLOUDFLARE_API_TOKEN`. Also add `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (R2 credentials come from the CF R2 dashboard, NOT the API token). The R2 access key needs read on `proton-pulse-data` + write on all three buckets so the backup workflow can read prod and write to the backups bucket.
 6. Add the Supabase edge fn secret `STAGING_URL=https://staging.proton-pulse.com` so Steam OAuth callbacks from staging land back on staging instead of prod. `SITE_URL` stays as `https://www.proton-pulse.com` (see the `project_supabase_site_url.md` memory).
 7. Update the CF Worker `pp-edge-status`'s `ALLOWED_ORIGINS` array in `workers/edge-status/index.js` if any origin has changed; deploy via `make deploy-worker`.
 8. First push to `main` triggers `publish-shell.yml`, which deploys the shell to CF Pages.
@@ -226,7 +234,44 @@ supabase storage cp --project-ref "$SUPABASE_PROJECT_REF" \
   --recursive ./author_avatars/ supabase://author-avatars/
 ```
 
-### 3.3 Data restore (R2 + gh-pages backup)
+### 3.3a Fast restore from R2 tarball snapshot (#381)
+
+Preferred restore path in the CF Pages era. `proton-pulse-data-backups` holds a nightly `snapshots/YYYY-MM-DD.tar.gz` + a `latest.tar.gz` pointer.
+
+**Prod recovery:**
+
+```bash
+export CLOUDFLARE_ACCOUNT_ID=...
+export R2_ACCESS_KEY_ID=...
+export R2_SECRET_ACCESS_KEY=...
+TARGET_BUCKET=proton-pulse-data \
+  scripts/restore-r2-from-snapshot.sh
+```
+
+Runs ~5 min instead of the ~2h full pipeline. `PRUNE=1` forces mirror-exact restore (deletes objects in target that are absent in the snapshot).
+
+**Point-in-time recovery:**
+
+```bash
+TARGET_BUCKET=proton-pulse-data \
+  SNAPSHOT_NAME=snapshots/2026-07-21.tar.gz \
+  scripts/restore-r2-from-snapshot.sh
+```
+
+Bounded by the retention window on the backups bucket (default 30d via R2 Object Lifecycle).
+
+**Staging bucket seed** (fresh + empty staging bucket):
+
+```bash
+# Defaults target proton-pulse-data-staging + latest.tar.gz
+scripts/restore-r2-from-snapshot.sh
+```
+
+Same ~5 min. Replaces the old 30-90 min first-sync of a fresh staging bucket.
+
+The backup workflow that produces the tarballs is `.github/workflows/backup-r2-snapshot.yml` -- daily at 05:00 UTC, plus workflow_dispatch for on-demand.
+
+### 3.3b Data restore (legacy gh-pages backup)
 
 The `latest-site.tar.gz` tarball is a snapshot of the pre-#362 `gh-pages` layout. In the CF Pages era it is not what the live site reads (that's the R2 bucket + the CF Pages shell). Use it for:
 
