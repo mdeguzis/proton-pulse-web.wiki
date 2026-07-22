@@ -92,9 +92,9 @@ gh label create content-moderation-review --repo mdeguzis/proton-pulse-web \
 | `BACKUP_HMAC_SECRET` | Signs the backup tarballs | Generate: `openssl rand -hex 32` |
 | `BACKUP_REPO_TOKEN` | Push access to `proton-pulse-data-backup` | GitHub fine-grained PAT, Contents: R/W on the backup repo |
 | `STAGING_DEPLOY_TOKEN` | Push access to `proton-pulse-web-staging` (rollback path only, GH Pages) | GitHub fine-grained PAT, Contents: R/W on the staging repo |
-| `CLOUDFLARE_API_TOKEN` | CF Pages Edit + Workers Scripts Write + R2 Bucket Item Write on `proton-pulse-data` | Cloudflare dashboard -> My Profile -> API Tokens |
+| `CLOUDFLARE_API_TOKEN` | Wrangler CF API token: Pages Edit + Workers Scripts Write + R2 Bucket Item Write on `proton-pulse-data` + **Account Settings Read** (wrangler probes `/accounts` before every deploy; without this permission it fails with code 9109 "Invalid access token") | Cloudflare dashboard -> My Profile -> API Tokens |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID (not the token) | Cloudflare dashboard -> right sidebar on any Pages or Workers page |
-| `R2_ACCESS_KEY_ID` | R2 access key for the pipeline data upload | Cloudflare dashboard -> R2 -> Manage R2 API Tokens |
+| `R2_ACCESS_KEY_ID` | R2 access key for the pipeline data upload -- **completely separate from `CLOUDFLARE_API_TOKEN`**. This is an S3-style access key ID, not the API token. Rotating R2 does NOT rotate `CLOUDFLARE_API_TOKEN` and vice versa. | Cloudflare dashboard -> R2 -> Manage R2 API Tokens |
 | `R2_SECRET_ACCESS_KEY` | Paired secret for the above | Same |
 | `DISCORD_WEBHOOK_ANNOUNCE` | `#announcements` channel | Discord -> Server -> Integrations -> Webhooks |
 | `DISCORD_WEBHOOK_BACKUPS` | Backup channel | Same |
@@ -185,7 +185,15 @@ gh workflow run update-data.yml --repo mdeguzis/proton-pulse-web
 gh run watch --repo mdeguzis/proton-pulse-web
 ```
 
-For the R2 bucket, the first pipeline run syncs all ~187k per-game data files. Wall time ~30 min for the sync alone. If the pipeline succeeds but R2 is empty at the end, check the `CLOUDFLARE_API_TOKEN` has R2 Bucket Item: Write on `proton-pulse-data` specifically.
+For the R2 bucket, the first pipeline run syncs all ~187k per-game data files. Wall time ~30 min for the sync alone (~90-120 min after a fresh R2 key rotation because aws s3 sync uploads the full baseline; steady-state delta is a few hundred objects).
+
+If R2 syncs but Pages deploy fails with `Authentication error 10000` + `Invalid access token 9109`, the CF token is missing **Account Settings Read**. See Phase 1 secret table.
+
+If R2 sync itself fails on `ServiceUnavailable ... Reduce your concurrent request rate for the same object`, you hit R2's per-object rate limit. `scripts/publish-cloudflare.sh` runs with `AWS_MAX_ATTEMPTS=6 AWS_RETRY_MODE=adaptive` + `default.s3.max_concurrent_requests=4` (issue #379) so a fresh key + adaptive backoff should ride through it. If it happens anyway, redispatching finalize is usually enough -- the failed objects retry on the next sync.
+
+### 2.4.1 Force-cancelling a stuck deploy
+
+If a Build Site Data run stays in `in_progress` for over 30 min AFTER a `gh run cancel`, the runner-side `aws s3 sync` isn't responding to SIGTERM. Force-cancel via the GitHub UI: Actions -> the run -> three-dot menu (top-right) -> **Cancel workflow**. That releases the concurrency lock so a redispatched run can start. `gh` CLI has no equivalent force-cancel today.
 
 ## Phase 3 - data import
 

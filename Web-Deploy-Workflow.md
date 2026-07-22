@@ -306,6 +306,30 @@ For everything else, go through staging.
 
 ---
 
+## Deploy failure diagnostics
+
+Common causes of a failed staging or prod deploy, and what to check first.
+
+### `Authentication error 10000` + `Invalid access token 9109` on Pages deploy
+
+Wrangler probes `/accounts` before every Pages deploy. Fails when `CLOUDFLARE_API_TOKEN` is missing **Account Settings Read**. Add that permission to the token in the Cloudflare dashboard (My Profile -> API Tokens -> Edit -> Add policy). The R2 credentials (`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`) are a **completely separate secret** -- rotating those does not affect `CLOUDFLARE_API_TOKEN` and vice versa.
+
+### `SignatureDoesNotMatch` on R2 sync
+
+`R2_ACCESS_KEY_ID` or `R2_SECRET_ACCESS_KEY` is stale. Rotate via Cloudflare -> R2 -> Manage R2 API Tokens, then update **both** secrets in GitHub Actions.
+
+### `ServiceUnavailable ... Reduce your concurrent request rate`
+
+R2 per-object rate limit. `scripts/publish-cloudflare.sh` runs with `AWS_MAX_ATTEMPTS=6 AWS_RETRY_MODE=adaptive` + `max_concurrent_requests=4` (issue #379) so this should not recur under normal load. First-sync after a key rotation is the worst case (~187k object baseline). Redispatching finalize is safe -- failed objects retry on the next sync.
+
+### Run stuck in `in_progress` after cancel
+
+If `gh run cancel <id>` leaves the workflow `in_progress` for over 30 min, the runner-side `aws s3 sync` isn't responding to signals. Force-cancel via the GitHub UI: Actions -> the run -> three-dot menu (top-right) -> **Cancel workflow**. That releases the concurrency lock so a redispatched run can start. `gh` has no CLI equivalent.
+
+### Backup workflow shows "skipped" repeatedly
+
+Not a failure. `.github/workflows/backup.yml` runs on `workflow_run: completed` for Build Site Data, then guards the job with `if: github.event.workflow_run.conclusion == 'success'`. When a Build Site Data run fails or is cancelled, the follow-up Backup fires but skips the job. The last successful Backup is a safe recovery point until the next Build Site Data succeeds.
+
 ## Emergency overrides
 
 If you need to promote to production without going through the staging sync check (e.g. a hotfix that was already verified live):
