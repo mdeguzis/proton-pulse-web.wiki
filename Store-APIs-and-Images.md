@@ -107,12 +107,15 @@ Steam header images live at multiple CDNs. The frontend walks the chain on 404 (
 
 Same file drives GOG, Epic, and PCGamingWiki entries. Chain order matches Steam's philosophy: cheap first, expensive last, session-cached where each tier is a round trip.
 
-1. **`nonsteam-images.json`** — pipeline-published cover URL for the canonical id. GOG entries have this because `gog_catalog.py` writes them; Epic entries have it from `epic_catalog.py`; PGWiki entries usually do NOT (PCGamingWiki doesn't publish a header CDN we can rely on, so the row is empty by default).
+1. **`nonsteam-images.json`** — pipeline-published cover URL for the canonical id. GOG entries have this because `gog_catalog.py` writes them; Epic entries have it from `epic_catalog.py`; PGWiki entries do NOT (their covers come via tier 4 instead).
 2. **Same-title Steam CDN** (#375) — normalize the row's title (same tokenizer as `search-match.js`), look for a bare-digit Steam id in `search-index.json` with the same normalized title, reuse its Cloudflare header URL. Free, no round trip; catches multi-store releases like Cyberpunk on GOG / Divinity: Original Sin on both stores.
 3. **SGDB via `image-refetch` edge fn** (#375) — POST `source=sgdb_search` with the row title + `dimensions=920x430,600x900,460x215`. Takes the first grid. Session-cached per canonical id in `sessionStorage` under `pp:steam-img:sgdb-lookup:v1` (including known misses) so a browse grid of many non-Steam cards only pays one round trip per unique id.
-4. Hidden placeholder if all three miss.
+4. **PGWiki cover** (#375 tier 4, `pgwiki:` ids only) — read `cover_url` from `pcgwiki-catalog.json` for the id. Pipeline pulled it from `Infobox_game.Cover_URL` (pre-resolved to `images.pcgamingwiki.com`). Runs after SGDB because PGWiki covers are portrait product-shots rather than widescreen hero art -- SGDB's community grids look better when they exist. Frontend re-validates the host before setting img src.
+5. Hidden placeholder if all four miss.
 
-Each successful tier bumps a distinct counter on `window.__imgRouteCounts` (`nonsteam-images-json`, `steam-title-match`, `sgdb-title-match`, `hidden`) for the admin analytics panel.
+Each successful tier bumps a distinct counter on `window.__imgRouteCounts` (`nonsteam-images-json`, `steam-title-match`, `sgdb-title-match`, `pgwiki-cover`, `hidden`) for the admin analytics panel.
+
+CSP requirement: every card-rendering HTML page has `https://images.pcgamingwiki.com` in `img-src` so tier 4 hits do not get CSP-blocked.
 
 ### Admin overrides
 
@@ -250,7 +253,7 @@ Fetch runs client-side direct to pcgamingwiki.com; CSP `connect-src` on `admin.h
 | `game-images.json` | `game_images.py` (pipeline) | Steam appId | Hashed header URL for apps where the canonical path 404s |
 | `nonsteam-images.json` | `game_images.py` + catalog scripts | `gog:<id>`, `epic:<namespace>`, or `pgwiki:<slug>` | Store CDN URL for non-Steam games. `pgwiki:` entries usually have no cover -- the frontend fallback chain (same-title Steam CDN -> SGDB via image-refetch) fills in. |
 | `pcgamingwiki.json` | `pcgamingwiki.py` (pipeline, #377 slice 1) | Steam appId | `{ os[], engine }` distilled from PCGamingWiki. Powers the Metadata modal section on the game page. |
-| `pcgwiki-catalog.json` | `pcgamingwiki_catalog.py` (pipeline, #377 slice 3) | `pgwiki:<slug>` | `{ name, engine, developers[], publishers[], release_year, os[], wiki_url }` for PCGamingWiki-only stub entries. |
+| `pcgwiki-catalog.json` | `pcgamingwiki_catalog.py` (pipeline, #377 slice 3) | `pgwiki:<slug>` | `{ name, engine, developers[], publishers[], release_year, os[], wiki_url, cover_url }` for PCGamingWiki-only stub entries. `cover_url` (slice 3.5) is the images.pcgamingwiki.com URL and drives tier 4 of the non-Steam boxart chain. |
 | `steam-catalog.json` | `most_played.py` | Steam appId | Title for catalog-only apps (in Steam charts but not in the ProtonDB signal export) |
 | `.cache/steam-title-cache.json` | `common.py` (local, not deployed) | Steam appId | `{title, source, ts}` — 30d TTL |
 | `.cache/steam-content-descriptors-cache.json` | `common.py` (local, not deployed) | Steam appId | `{ids, ts}` — 30d TTL |
