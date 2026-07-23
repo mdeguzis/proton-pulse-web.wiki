@@ -234,11 +234,11 @@ From run [24434781792](https://github.com/mdeguzis/proton-pulse-data/actions/run
 
 ## Static Output Files
 
-The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`finalize`). All are deployed to the `gh-pages` branch and served as static JSON.
+The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`finalize`). Post-#362 the per-game `data/{appId}/` tree is synced to the Cloudflare R2 bucket `proton-pulse-data` (served at `data.proton-pulse.com`), while the small top-level JSON files below ship with the Cloudflare Pages shell. The `gh-pages` branch is retained only as the rollback path. See [Per-game report buckets](#per-game-report-buckets-dataappid) for what lives inside each `data/{appId}/` directory.
 
 | File | Script | Purpose |
 |---|---|---|
-| `data/{appId}/` | `finalize.py` | Per-game ProtonDB + Pulse report year-bucket files |
+| `data/{appId}/` | `finalize.py` | Per-game ProtonDB + Pulse report bucket. See [Per-game report buckets](#per-game-report-buckets-dataappid) below for the file-by-file breakdown. |
 | `search-index.json` | `finalize.py` | `[appId, title, tier, protondbCount, pulseCount, appType, releaseYear, delisted, adult, trend, replacedBy, steamType, acStatus, acVendors, pgwOs, pgwEngine]` rows. `appId` prefix picks the store type (`steam` bare digits, `gog:`, `epic:`, `pgwiki:` -- see [Store APIs and Images](Store-APIs-and-Images) canonical-id reference). `appType` (col 5) mirrors the prefix as one of `steam` / `gog` / `epic` / `pgwiki`. Columns are populated by dedicated enrichers -- col 10 by `game_images.py`, col 11 by `steam_type.py`, cols 12 + 13 by `anti_cheat.py`, cols 14 + 15 by `pcgamingwiki.py`. Any row can be shorter than 16 columns if the corresponding enricher had no data for that appid. |
 | `search-index-steam-extended.json` | `finalize.py` | Long-tail Steam catalog stubs not in the primary index (no ProtonDB gate). Lazy-loaded by the grouped search page only. See [Extended Steam Index](#extended-steam-index) |
 | `recent-reports.json` | `finalize.py` | Top 100 games sorted by most recent report timestamp |
@@ -254,6 +254,23 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `pcgwiki-catalog.json` | `pcgamingwiki_catalog.py` | `{ "pgwiki:<slug>": { name, engine, developers[], publishers[], release_year, os[], wiki_url } }` for PCGamingWiki-only games (#377 slice 3): entries with no Steam_AppID, no GOGcom_ID, and a Windows build. Merged into `search-index.json` as stub rows so users can submit compat reports against abandonware / classics. DOS-only entries excluded. |
 | `pcgwiki-catalog-cache.json` | `pcgamingwiki_catalog.py` | Same catalog plus `fetched_at` timestamp for a weekly TTL. On-disk fallback when PGWiki is unreachable. |
 | `stats.json` | `stats.py` | Aggregate counts for the /stats page |
+
+### Per-game report buckets (`data/{appId}/`)
+
+Every game with report data gets a directory under `data/`, keyed by its canonical id (`data/10/` for Steam app 10, `data/gog:1207658930/`, etc.). This is the bulk of the deploy: a sample of ~40k prod objects showed **~5.2 files per game**, so the full tree is roughly 187k files across ~36k game directories. The whole `data/{appId}/` tree syncs to the R2 bucket `proton-pulse-data` and is served at `data.proton-pulse.com`.
+
+Inside each directory:
+
+| File | Written by | What it is | Synced to R2? |
+|---|---|---|---|
+| `{YYYY}.json` | `process.py` (report merge) | An array of report objects for that calendar year -- the actual compatibility reports (`cpu`, `gpu`, `gpuDriver`, `kernel`, `os`, `protonVersion`, `ram`, `rating`, `timestamp`, `title`, `notes`, `source`, `duration`, ...). A game has one file per year it has reports for. **~43% of all synced files** (avg ~2 year files per game); this is the real data, everything else is derived from it. | Yes |
+| `latest.json` | `finalize.py` `generate_latest_files()` | A byte-for-byte copy of the newest year bucket, so the frontend fetches one predictable file for the default view instead of first reading `index.json` to find the latest year. One per game. ~19% of files. | Yes |
+| `index.json` | `finalize.py` `generate_app_indexes()` | A JSON array of the year strings the game has data for, e.g. `["2020","2021","2022","2023","2024","2025","2026"]`. Tells the frontend which year buckets exist so it can offer a year selector. One per game. ~19% of files. | Yes |
+| `metadata.json` | `process.py` / `backfill.py` `update_app_metadata()` | Provenance flags: `official_dump` (the app came from the official ProtonDB dump) and `protondb_live` (it came from a live ProtonDB probe / backfill). Drives coverage-report classification. One per game. ~19% of files. | Yes |
+| `index.html` | `finalize.py` `generate_app_indexes()` | A standalone static HTML page listing the game's year files, for direct browsing / SEO. Generated locally but **excluded from the R2 sync** (`aws s3 sync ... --exclude "*.html"`), so it is deliberately NOT in the bucket. This is why a bucket sample shows 0% `.html`. | No |
+| `votes.json` | (legacy / reserved) | Not written by the current pipeline. The finalize year-bucket globber excludes the name defensively, but no stage emits it, so it is effectively absent (0% in the sample). Left documented so a stray file is not mistaken for live data. | n/a |
+
+Practical consequence for the deploy: the sync is ~187k mostly-tiny JSON files, and only a small fraction change on any given run (a game only changes when it gets a new report or a backfill touches it). That is why the sync concurrency and a future changed-files-only manifest matter -- see the sync notes in [Web Deploy Workflow](Web-Deploy-Workflow) and the `R2_SYNC_CONCURRENCY` knob in `scripts/publish-cloudflare.sh`.
 
 ### Steam Catalog Stub Pages
 
