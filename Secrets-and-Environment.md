@@ -64,6 +64,22 @@ gh secret set NAME --repo mdeguzis/proton-pulse-web
 | `OPENAI_API_KEY` | `content-moderation.yml` runs a moderation pass on flagged phrases | Optional -- workflow degrades to rule-based when unset |
 | `VT_API_KEY` | `scan-issue-attachments.yml` hash-lookups suspicious attachments against VirusTotal (#228, see [[Security-Guardrails]]) | Optional -- free tier gives 500 lookups/day. Register at https://www.virustotal.com/gui/join-us. When unset, the scanner still applies extension-only policy |
 
+### Cloudflare Pages + R2 (post-#362 hosting)
+
+The site shell is deployed to Cloudflare Pages and the ~187k per-game data files live in Cloudflare R2 (served at `data.proton-pulse.com`). There are **two different Cloudflare credentials and they are not interchangeable** -- confusing them wastes hours, so this is spelled out:
+
+- The **`cfat_...` API token** (`CLOUDFLARE_API_TOKEN`) is used by `wrangler` (Pages deploys, plus any wrangler-side Workers/R2 ops). It is NOT what the bulk data sync uses.
+- The **R2 S3 access key + secret** (`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`) are the S3-style credentials `aws s3 sync` uses to push the ~187k data files. Rotating these does NOT rotate `CLOUDFLARE_API_TOKEN`, and rotating the API token does NOT rotate these -- they are wholly separate credentials at separate sources.
+
+| Secret | Where to get it | Used by |
+|---|---|---|
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard, account home (right sidebar on any Pages or Workers page) or R2 overview. This is the account ID, not a token. | Builds the R2 S3 endpoint `https://<id>.r2.cloudflarestorage.com` in `scripts/publish-cloudflare.sh`, `scripts/r2-canary.sh`, `scripts/backup-r2-snapshot.sh`, `scripts/restore-r2-from-snapshot.sh` |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard, My Profile, API Tokens -- a `cfat_...` token. Permissions: Cloudflare Pages: Edit, Workers Scripts: Write, R2 Bucket Item: Write on `proton-pulse-data`, and **Account Settings: Read**. The Account Settings: Read is non-obvious but required -- wrangler probes `/accounts` before every deploy, and without it the deploy fails with code 9109 "Invalid access token". | `wrangler pages deploy` (the Pages shell deploy step in `update-data.yml`). NOT the bulk data sync. |
+| `R2_ACCESS_KEY_ID` | Cloudflare dashboard, R2, Manage R2 API Tokens -- create a token with Object Read and Write on ALL buckets. Completely separate from `CLOUDFLARE_API_TOKEN`: this is an S3-style access key ID, not the API token. | `aws s3 sync` in `publish-cloudflare.sh`, `r2-canary.sh`, backup + restore scripts |
+| `R2_SECRET_ACCESS_KEY` | Shown once when the R2 API token above is created -- store it immediately | Pairs with `R2_ACCESS_KEY_ID` |
+
+Scope gotcha (the #380 bucket split): the R2 API token must cover **all three** buckets -- `proton-pulse-data`, `proton-pulse-data-staging`, `proton-pulse-data-backups`. A token scoped to a subset returns `AccessDenied` on `ListObjectsV2` for the buckets it can't see, which surfaces ~40 min into a real sync rather than up front. The daily **R2 Canary** workflow (`r2-canary.yml` -> `scripts/r2-canary.sh`) exists to catch exactly this in seconds: it does put/list/get/delete against every bucket and fails to #builds if any op is denied. Run it on demand after any R2 key roll or bucket change: `gh workflow run r2-canary.yml --repo mdeguzis/proton-pulse-web` (or `make r2-canary` locally, which sources `~/.cloudflare`).
+
 ### CI + backups
 
 | Secret | Purpose | Notes |

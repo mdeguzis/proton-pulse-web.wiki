@@ -42,6 +42,7 @@ Tools:
 - Per-game data (staging): R2 bucket `proton-pulse-data-staging` bound to `https://staging-data.proton-pulse.com` (post-#380 -- staging can no longer overwrite prod).
 - Backups: R2 bucket `proton-pulse-data-backups` bound to `https://backups.proton-pulse.com` (post-#381). Nightly tarball snapshots + a `latest.tar.gz` pointer.
 - Edge worker: `pp-edge-status` on Cloudflare Workers, powers the status page probe.
+- Secrets involved in all of the above (the two-token Cloudflare split, R2 scope): see the Cloudflare Pages + R2 section of [[Secrets-and-Environment]].
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
 - Discord server: check pinned invite `https://discord.gg/UdPaEsMtd`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
 - GH Pages plumbing (`gh-pages` branch + `mdeguzis/proton-pulse-web-staging` repo) is preserved as the rollback path only. Nothing points to it in the live config.
@@ -87,31 +88,15 @@ gh label create content-moderation-review --repo mdeguzis/proton-pulse-web \
 
 ### GitHub Actions secrets (in `mdeguzis/proton-pulse-web`)
 
-| Secret | Purpose | Where to get a new value |
-|---|---|---|
-| `SUPABASE_URL` | REST base URL for the project | Supabase console -> Project Settings -> API |
-| `SUPABASE_ANON_KEY` | Public anon key | Supabase console -> Project Settings -> API |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only key, RLS bypass | Supabase console -> Project Settings -> API |
-| `SUPABASE_TOKEN` | Personal Access Token for `supabase` CLI + Management API | Supabase console -> Account -> Access Tokens |
-| `BACKUP_HMAC_SECRET` | Signs the backup tarballs | Generate: `openssl rand -hex 32` |
-| `BACKUP_REPO_TOKEN` | Push access to `proton-pulse-data-backup` | GitHub fine-grained PAT, Contents: R/W on the backup repo |
-| `STAGING_DEPLOY_TOKEN` | Push access to `proton-pulse-web-staging` (rollback path only, GH Pages) | GitHub fine-grained PAT, Contents: R/W on the staging repo |
-| `CLOUDFLARE_API_TOKEN` | Wrangler CF API token: Pages Edit + Workers Scripts Write + R2 Bucket Item Write on `proton-pulse-data` + **Account Settings Read** (wrangler probes `/accounts` before every deploy; without this permission it fails with code 9109 "Invalid access token") | Cloudflare dashboard -> My Profile -> API Tokens |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID (not the token) | Cloudflare dashboard -> right sidebar on any Pages or Workers page |
-| `R2_ACCESS_KEY_ID` | R2 access key for the pipeline data upload -- **completely separate from `CLOUDFLARE_API_TOKEN`**. This is an S3-style access key ID, not the API token. Rotating R2 does NOT rotate `CLOUDFLARE_API_TOKEN` and vice versa. | Cloudflare dashboard -> R2 -> Manage R2 API Tokens |
-| `R2_SECRET_ACCESS_KEY` | Paired secret for the above | Same |
-| `DISCORD_WEBHOOK_ANNOUNCE` | `#announcements` channel | Discord -> Server -> Integrations -> Webhooks |
-| `DISCORD_WEBHOOK_BACKUPS` | Backup channel | Same |
-| `DISCORD_WEBHOOK_BUILDS` | CI failures channel | Same |
-| `DISCORD_WEBHOOK_ISSUES` | Issue events channel | Same |
-| `DISCORD_WEBHOOK_PULL_REQUESTS` | PR events channel | Same |
-| `DISCORD_WEBHOOK_RELEASES` | Releases channel | Same |
-| `STEAM_API_KEY` | Steamworks Web API | https://steamcommunity.com/dev/apikey |
-| `SGDB_API_KEY` | SteamGridDB fallback for missing cover art | https://www.steamgriddb.com/profile/preferences/api |
-| `OPENAI_API_KEY` | Content moderation classifier (lives in `mdeguzis/proton-pulse-data` too -- same key, both repos) | https://platform.openai.com/api-keys |
-| `VT_API_KEY` | VirusTotal attachment scanner | https://www.virustotal.com/gui/my-apikey |
-| `CODECOV_TOKEN` | Coverage uploads | codecov.io repo settings |
-| `GITHUB_TOKEN` | Injected by Actions itself | Never manually set |
+The full secret-by-secret table (name, where to get the value, which repo/settings location it goes in, and what consumes it) lives on one canonical page so it can't drift out of sync. Do not duplicate it here:
+
+**[[Secrets-and-Environment]]** -- every secret across all three locations:
+
+- Supabase edge-function secrets (`STEAM_API_KEY`, `SGDB_API_KEY`, `SITE_URL`, ...).
+- GitHub Actions secrets on `mdeguzis/proton-pulse-web`, grouped by use: deploy + pipeline, **Cloudflare Pages + R2** (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), CI + backups, and Discord webhooks.
+- GitHub Actions secrets on `mdeguzis/proton-pulse-web-staging` (none needed).
+
+Read the Cloudflare Pages + R2 section carefully: the `cfat_` API token (`CLOUDFLARE_API_TOKEN`, for `wrangler pages deploy`) and the R2 S3 key pair (`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`, for `aws s3 sync`) are two different credentials and are not interchangeable. The R2 token must be scoped to all three buckets. The daily R2 Canary workflow verifies this.
 
 ## Phase 2 - rebuild from zero
 
