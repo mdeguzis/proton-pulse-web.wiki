@@ -306,6 +306,48 @@ For everything else, go through staging.
 
 ---
 
+## Deploy speed expectations
+
+Wall clock for Build Site Data by scenario. If a run is 2x past the "typical" band, it's almost certainly stuck (usually the `aws s3 sync` process not responding) -- go straight to "Run stuck in `in_progress` after cancel" below. Historical baseline pulled from production Actions runs 2026-07-20 through 2026-07-23.
+
+| Scenario | Typical | Yellow flag | Red flag / stuck |
+|---|---|---|---|
+| Daily schedule (small delta) | 20-40 min | 60 min | 90 min |
+| `staging_with_finalize` (search-index only) | 25-45 min | 75 min | 100 min |
+| `staging_with_finalize` (search-index + big data delta) | 45-70 min | 90 min | 120 min |
+| Full `staging_with_pipeline` (probe + build) | 60-90 min | 120 min | 150 min |
+| Fresh bucket seed / after R2 key rotation | 90-150 min | 180 min | 210 min |
+
+### Per-step breakdown for a healthy delta run
+
+| Step | Typical | Notes |
+|---|---|---|
+| Checkout + setup + uv install | 2-3 min | | 
+| Checkout gh-pages for chunk state | 3-6 min | Fetches ~187k files; slow but bounded |
+| Finalize (Indexes + Coverage) | 8-15 min | Enrichers (PGWiki, anti-cheat, etc.) + writes search-index.json |
+| Approve pending reports | 1-2 min | Supabase writes |
+| Copy catalog caches | < 1 min | |
+| Deploy to Cloudflare (R2 + Pages) | 15-45 min | R2 sync is the variable -- delta size drives it |
+| Deploy pipeline output to staging repo | 5-10 min | git push to `proton-pulse-web-staging` gh-pages branch |
+
+### Red flags to watch for
+
+- No new `synced N objects (~M% of ...)` progress line for > 10 min mid-sync -- `aws s3 sync` stalled.
+- A step showing `in_progress` for > 2x the typical duration for that scenario -- assume stuck.
+- Any `AccessDenied`, `SignatureDoesNotMatch`, `Authentication error 10000`, or `Invalid access token 9109` in the log -- credential problem, not slowness; see failure diagnostics below.
+- Consecutive R2 sync passes all completing in ~5 sec each with 0 objects -- likely permission failure that the retry loop cannot fix.
+
+### When to just wait
+
+- Fresh bucket seed OR after R2 key rotation: expect 90-150 min end-to-end. `aws s3 sync` is doing real work uploading the full baseline.
+- Full `staging_with_pipeline` on a large ProtonDB delta: 60-90 min is normal.
+
+### When to cancel + redispatch
+
+- Any scenario past its red flag band.
+- Any step stuck 20+ min with no new log output (usually `aws s3 sync`).
+- Cancel via `gh api -X POST repos/mdeguzis/proton-pulse-web/actions/runs/<id>/force-cancel` (the CLI's `gh run cancel` sometimes will not release the runner when the aws process is unresponsive; the API `force-cancel` endpoint goes deeper). Then redispatch with `make gh-staging-finalize`. A partial R2 sync from the cancelled run persists, so the redispatch delta is smaller.
+
 ## Deploy failure diagnostics
 
 Common causes of a failed staging or prod deploy, and what to check first.
