@@ -1,9 +1,11 @@
 # Content Moderation
 
-User-submitted report text is scanned automatically on two layers:
+User-submitted report text is scanned automatically on four layers:
 
-1. **Wordlist** (`naughty-words`) - offline multilingual filter, runs first on every row
-2. **OpenAI Moderation API** - semantic fallback for anything the wordlist misses (requires `OPENAI_API_KEY` secret in the proton-pulse-data repo; falls back to wordlist-only if absent)
+0. **Banned phrases** - admin-managed patterns (literal + regex) from the Supabase `banned_phrases` table, runs first
+1. **Wordlist** (`naughty-words`) - offline multilingual filter
+2. **OpenAI Moderation API** - semantic fallback for anything the wordlist misses (requires `OPENAI_API_KEY` secret; falls back to wordlist-only if absent)
+3. **VirusTotal URL reputation** (#378) - every http(s) URL in the text fields is looked up against VT (`GET /api/v3/urls/{id}`, never submitted for analysis). Flags at >= 2 engines reporting malicious/suspicious, reason `vt_url:<url>`. Requires `VT_API_KEY` (same secret the attachment scanner uses); calls are spaced 15.5 s for the 4 req/min free tier, deduped per run, and capped by `VT_URL_BUDGET` (default 20). The window that makes this async-safe: reports are invisible until the pipeline's approval pass, so a malicious URL never renders publicly before the scan sees it.
 
 The scan runs every 4 hours via GitHub Actions (`content-moderation.yml`) with a 5-hour lookback window, and does a full 25-hour sweep daily at 02:00 UTC. Flagged reports are hidden from public views automatically. Report authors see a "Flagged" badge on their profile page with a plain-language explanation and a link to the Discord server for disputes.
 

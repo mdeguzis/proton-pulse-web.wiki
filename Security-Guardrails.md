@@ -62,9 +62,15 @@ Every HTML page ships a meta `Content-Security-Policy` tag. Adding a new remote 
 | `status.html` | `https://www.cloudflarestatus.com` | vendor status card polls Cloudflare Workers, KV, CDN, DNS health |
 | `status.html` | `https://pp-edge-status.mdeguzis.workers.dev` | Cloudflare Worker that caches edge-fn health signal |
 | all pages | `https://ilsgdshkaocrmibwdezk.supabase.co` | Supabase REST + edge functions |
+| `admin.html` | steamstatic (akamai/fastly/cloudflare), `images.gog-statics.com`, `cdn1.epicgames.com`, `cdn2.unrealengine.com`, `cdn.steamgriddb.com`, `cdn2.steamgriddb.com`, `images.pcgamingwiki.com` | Box Art Manager's Probe All does `fetch()` HEAD probes against every cover CDN; `connect-src` (not `img-src`) governs `fetch()`, so without these every probe died with a CSP violation |
 
-Regression tests pin the vendor status origins so a future CSP edit that drops one fails locally instead of silently in prod:
+img-src additions (2026-07-25, all card-rendering pages): `https://cdn1.epicgames.com` + `https://cdn2.unrealengine.com`. `nonsteam-images.json` points ~6,800 Epic covers at cdn1.epicgames.com; before this every Epic cover was CSP-blocked at render. All cover CDNs verified to send `access-control-allow-origin: *`.
+
+Related, not CSP: every cover-art `<img>` loader sets `referrerpolicy="no-referrer"` because `images.pcgamingwiki.com` hotlink-blocks by Referer (allows referrer-less embeds). This slightly reduces outbound information leakage to image CDNs as a side effect.
+
+Regression tests pin the origins so a future CSP edit that drops one fails locally instead of silently in prod:
 - `tests/statusCsp.test.js` covers `status.html`
+- `tests/steamImgFallback.test.js` covers the cover-CDN img-src set on card pages + the admin connect-src probe list
 
 ## Issue + PR attachment scanner (#228)
 

@@ -334,14 +334,27 @@ avg = 5.8 / 11 = 0.527 → silver
 
 ### Confidence aggregation (web)
 
-The web confidence percentage uses a log-curve over the total evidence pool:
+<a name="confidence-computation"></a>
+
+Per-game confidence is single-sourced (#361, #376): `computeConfidence(allReports, liveExcess)` in `js/lib/scoring/gameStats.js` is THE only formula, called with the same inputs by the game-page headline, the confidence.html breakdown, and game-stats.html. The old per-surface log-curve formulas were how 9860 read 92% on one page and 39% on another; do not add a fallback or second formula on any surface.
 
 ```
-totalForPct = mirroredReportCount + round(protonDbLiveExcess * 0.4)
-confidencePct = min(95, round(30 + log2(max(1, totalForPct)) * 18))
+effectiveN        = heldReports + liveExcess * 0.4
+sampleFactor      = min(1, log2(max(1, effectiveN)) / log2(50))
+consistencyFactor = max(0, 1 - stdDev(ratingValues) / 2)     // 0.5 when no reports held
+freshnessFactor   = recency-weighted mean of report ages      // 0.5 when no reports held
+stalenessCap      = 1.0 under 1y median age .. 0.25 past 8y   // 1.0 when no reports held
+
+confidencePct = min(95, round((sample*0.45 + consistency*0.35 + freshness*0.20) * 100 * stalenessCap))
 ```
 
-ProtonDB reports that aren't mirrored (only known via the live summary API) contribute at 0.4x weight to confidence. The cap is 95% — no game can reach 100% confidence.
+Inputs:
+
+- **Held reports** -- every report we actually store (mirrored ProtonDB + native Pulse), weighted identically regardless of source. Pulse's richer form data enriches displays, not the math.
+- **liveExcess** -- ProtonDB's live aggregate total minus the mirrored count: real evidence of sample size but no tier/timestamp detail, so it feeds the sample factor only, at 0.4x.
+- **Summary-only games** (zero held reports, ProtonDB aggregate only): consistency and freshness score a neutral 0.5 -- unknown, not good -- which caps the maximum around 72%. An aggregate alone can never read "high confidence"; the breakdown page shows an explicit "ProtonDB aggregate only" factor line.
+
+The cap is 95% -- no game can reach 100% confidence. `pulseTierFromReports` (js/shared/scoring.js) now returns the tier only; it deliberately carries no confidence fields.
 
 **Confidence bucket labels** (used on the game page dial and stats page):
 

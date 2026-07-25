@@ -98,6 +98,12 @@ The full secret-by-secret table (name, where to get the value, which repo/settin
 
 Read the Cloudflare Pages + R2 section carefully: the `cfat_` API token (`CLOUDFLARE_API_TOKEN`, for `wrangler pages deploy`) and the R2 S3 key pair (`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`, for `aws s3 sync`) are two different credentials and are not interchangeable. The R2 token must be scoped to all three buckets. The daily R2 Canary workflow verifies this.
 
+`scripts/restore.py`'s `REQUIRED_SECRETS` is the machine-checked list -- `tests/test_restore.py` fails if a workflow uses a secret the list does not carry, so trust the script over any hand-written list here. Additions worth calling out:
+
+- `PCGAMINGWIKI_BOT_USER` / `PCGAMINGWIKI_BOT_PASS` (#387): recreate at `https://www.pcgamingwiki.com/wiki/Special:BotPasswords` while signed in to the owner's SSO account. Bot name `proton-pulse`, **Basic rights only**, default IP ranges. The login name is the full `ProfessorKaos64@proton-pulse` form; the password is the generated token, not the account password.
+- `VT_API_KEY` (#378 + attachment scanner): from `https://www.virustotal.com/gui/my-apikey`. Enables the moderation URL-reputation layer and issue-attachment scanning; both degrade gracefully without it.
+- `DISCORD_ANNOUNCE_WEBHOOK`, `SEMGREP_APP_TOKEN`, `CLOUDFLARE_*`, `R2_*`: were used by workflows but missing from the tracked list until 2026-07-23; now enforced by the test.
+
 ## Phase 2 - rebuild from zero
 
 Assume you have the code repo cloned and the backup repo cloned side by side.

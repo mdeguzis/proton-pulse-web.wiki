@@ -270,7 +270,37 @@ Inside each directory:
 | `index.html` | `finalize.py` `generate_app_indexes()` | A standalone static HTML page listing the game's year files, for direct browsing / SEO. Generated locally but **excluded from the R2 sync** (`aws s3 sync ... --exclude "*.html"`), so it is deliberately NOT in the bucket. This is why a bucket sample shows 0% `.html`. | No |
 | `votes.json` | (legacy / reserved) | Not written by the current pipeline. The finalize year-bucket globber excludes the name defensively, but no stage emits it, so it is effectively absent (0% in the sample). Left documented so a stray file is not mistaken for live data. | n/a |
 
-Practical consequence for the deploy: the sync is ~187k mostly-tiny JSON files, and only a small fraction change on any given run (a game only changes when it gets a new report or a backfill touches it). That is why the sync concurrency and a future changed-files-only manifest matter -- see the sync notes in [Web Deploy Workflow](Web-Deploy-Workflow) and the `R2_SYNC_CONCURRENCY` knob in `scripts/publish-cloudflare.sh`.
+Practical consequence for the deploy: the sync is ~187k mostly-tiny JSON files, and only a small fraction change on any given run (a game only changes when it gets a new report or a backfill touches it). The content-hash delta sync below is what keeps that from costing hours per deploy.
+
+### R2 content-hash delta sync (#392)
+
+`aws s3 sync` compares mtime, and the pipeline rewrites every file each run, so before #392 every deploy re-uploaded 50-80k byte-identical objects (30 min to 3.4 h at R2's effective per-object throughput). The delta sync restores the git-like content compare GitHub Pages gave for free:
+
+1. `finalize` ends by writing `data-manifest.json`: full sha256 of every file under `data/` (`scripts/pipeline/data_manifest.py`; `.html` excluded to mirror the sync excludes). Runs last, same invariant as `data-versions.json`.
+2. `scripts/publish-cloudflare.sh` (when `R2_DELTA_SYNC=1`) pulls the previous deploy's manifest from `r2://<bucket>/_meta/data-manifest.json` and diffs via `scripts/pipeline/manifest_delta.py` (stdlib only, exit 3 = bootstrap).
+3. Only added/changed files are hardlink-staged and synced. Deletions are logged, never propagated (matches the historical no-`--delete` sync).
+4. Post-sync integrity verify: GET a sample (every upload capped at 100, plus 100 unchanged keys) and compare sha256 against the manifest. Any mismatch fails the deploy before the manifest publish.
+5. The new manifest publishes LAST (plus a dated audit copy under `_meta/manifests/`), so the bucket's manifest always describes objects that are actually there. A failed sync or verify leaves the old manifest in place; the next run re-diffs and re-uploads -- self-healing, never silently corrupt.
+
+Controls and behavior:
+
+- `R2_DELTA_SYNC` repo **variable** (not secret) gates the path: unset/`0` = full sync (pre-#392 behavior), `1` = delta. Rollout and rollback are a settings flip, no commit.
+- Bootstrap: no previous manifest in the bucket -> full sync + first manifest publish. Each bucket (staging/prod, split in #380) keeps its own manifest.
+- Determinism tripwire: if >50% of the tree "changed", the log warns that some generator started embedding run-specific bytes.
+- Measured on staging (2026-07-24): bootstrap full sync of 186,921 files took 12,094 s; the next delta run uploaded 20 files in 97 s with `skipped_identical=154540` and 0 verify mismatches.
+
+### Non-Steam cover probe retry (#392 follow-up)
+
+`nonsteam_images_probe.py` HEAD-checks every GOG/Epic cover URL before it ships in `nonsteam-images.json`. A transient CDN failure used to poison a working cover for a month (the `missing` status shared the 30-day OK TTL and the frontend map drops `missing` entries). Failed probes now retry after `MISSING_RETRY_DAYS = 3` and jump the backlog queue so the per-run probe cap can never starve them.
+
+### PCGamingWiki API access
+
+Per `PCGamingWiki:API` and PCGW staff guidance (Discord, 2026-07-24):
+
+- **Auth**: MediaWiki bot password created under the owner's SSO account at `Special:BotPasswords`, **Basic rights only** (cargoquery reads need nothing else). Secrets `PCGAMINGWIKI_BOT_USER` (`ProfessorKaos64@proton-pulse` form) + `PCGAMINGWIKI_BOT_PASS`. Anonymous reads are also allowed and remain the fallback when the login fails.
+- **Rate limit**: hard 30 requests/minute per IP (429 + 60 s IP block past it), regardless of auth. `CARGO_DELAY_SEC = 2.1` paces under it; a 429 waits out the 65 s cooldown once, then falls back to the disk cache.
+- **User-Agent** must carry contact info (`proton-pulse-web/pipeline (https://www.proton-pulse.com; mdeguzis@gmail.com) python-urllib`) -- generic UAs get 403 banned.
+- **Cover images** (`images.pcgamingwiki.com`) hotlink-block by Referer but allow referrer-less requests, so every frontend image loader sets `referrerpolicy="no-referrer"`. Server-side probes to that host are separately bot-fingerprint-blocked and always 403 -- browser `<img>` loads are the only trustworthy check, which is why the admin Set URL flow validates in-browser and the `image-refetch` edge fn exempts that host from its server-side HEAD.
 
 ### Steam Catalog Stub Pages
 

@@ -213,7 +213,15 @@ Confirm on the about page that the SHA matches `main`'s tip. Post the run URL as
 
 ### Version guard
 
-`scripts/publish-cloudflare.sh` fetches the live `version.json` before deploying and compares the deployed_at timestamp to the git commit's ISO (normalized to UTC via `date -d -u`). If the commit is OLDER than what is already live, the deploy is SKIPPED with `exit 0`. This catches the pipeline-with-stale-checkout race where a long finalize run finishes after a fresh shell push and would otherwise overwrite it.
+`scripts/publish-cloudflare.sh` fetches the live `version.json` before deploying and compares COMMIT times on both sides: the live site's `commit_time` field (committer date of the deployed commit, UTC) against our commit's ISO (normalized via `date -d -u`). If our commit is OLDER than the one already live, the deploy is SKIPPED with `exit 0`. This catches the pipeline-with-stale-checkout race where a long finalize run finishes after a fresh shell push and would otherwise overwrite it.
+
+Why commit-vs-commit and not commit-vs-`deployed_at`: a slow pipeline that deploys commit X hours after it landed writes `deployed_at` far past X's commit time, so a NEWER commit Y pushed mid-run lost the old comparison and was refused as "older" (this blocked the #361 confidence fix from reaching staging). `deployed_at` remains in `version.json` for display and as a one-time fallback for deploys that predate `commit_time`.
+
+### Shell deploys preserve the LIVE target's data
+
+On a shell-only push, `publish-shell.yml` has no fresh pipeline output for the top-level data files (`search-index.json`, `nonsteam-images.json`, ...). It re-downloads whatever the LIVE TARGET site currently serves (staging.proton-pulse.com for staging pushes, www for main) and redeploys those files unchanged, sniffing out CF Pages' 200-HTML fallback for missing paths.
+
+It must be the live target, never the `gh-pages` branch: gh-pages holds PROD's last pipeline output, and pulling it during a STAGING shell push silently regressed staging's data to prod state on every push (wiped 4,524 `pgwiki:` search-index rows). Env-specific data stays env-specific. Full decoupling of data flows from gh-pages is tracked in #396.
 
 ### Manual force
 
