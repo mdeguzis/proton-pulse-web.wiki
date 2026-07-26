@@ -211,6 +211,17 @@ Live site: **https://www.proton-pulse.com/**
 
 Confirm on the about page that the SHA matches `main`'s tip. Post the run URL as a follow-up comment on the issue and close it.
 
+### When the batch changed pipeline data shapes
+
+The auto shell deploy only ships code. If the promoted batch changed what the pipeline EMITS (search-index keying, new top-level JSON files, new stub dirs -- e.g. the #406 pw_ id migration or a new data source like #410), prod's data is stale until a pipeline run regenerates it, and PCGW/new-source pages sit in a half-state (new frontend, old data). Immediately after the merge:
+
+```bash
+make gh-finalize-only   # data-shape change only, probe cache is fine (~30 min)
+make gh-run             # or: full pipeline when probe data must refresh too
+```
+
+Watch with `make gh-run-watch`. Expect a large one-time R2 delta upload when the change added many files (the #406 rollout added ~56k), then the #392 delta sync returns to seconds-scale.
+
 ### Version guard
 
 `scripts/publish-cloudflare.sh` fetches the live `version.json` before deploying and compares COMMIT times on both sides: the live site's `commit_time` field (committer date of the deployed commit, UTC) against our commit's ISO (normalized via `date -d -u`). If our commit is OLDER than the one already live, the deploy is SKIPPED with `exit 0`. This catches the pipeline-with-stale-checkout race where a long finalize run finishes after a fresh shell push and would otherwise overwrite it.

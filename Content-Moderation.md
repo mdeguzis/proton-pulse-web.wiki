@@ -107,6 +107,17 @@ Banned users are matched by `proton_pulse_user_id` (for signed-in users) or `cli
 
 ---
 
+## Report lifecycle: edit window, unpublish, delete
+
+Policy (tracked in #389 and #398; the edit-window enforcement and the admin anonymize option are in-flight -- this section is the contract they implement):
+
+- **Reports are snapshots in time.** A user can freely edit their own report within **30 days of submission**. Past 30 days the report is frozen: the edit path becomes a NEW report submission (pre-filled from the old one, with a confirmation explaining why), so the historical record stays honest.
+- **Unpublish is never destructive** (#408, shipped). The owner's Unpublish sets `is_hidden = true`; RLS hides the row from every public read while the owner keeps a Publish button on their profile. Web reports have no cloud-sync twin, so a delete here would be unrecoverable -- that is exactly what the old behavior did and why it changed.
+- **After the 30-day window, corrections go through an admin.** Users cannot edit frozen reports; an admin resolves mistakes with one of two actions:
+  - **Delete entirely** -- the report row is removed (user submitted something they should not have, duplicate, junk).
+  - **Anonymize and keep** -- the report's data stays (it is still a valid compatibility datapoint) but all identity linkage is scrubbed, the same treatment a report gets when its author deletes their account (`admin_erase_user` / `anonymized_at`).
+- Admin deletes and anonymizations go through the granular-permission RLS (`delete_reports` / `manage_reports`) and are recorded in the admin audit log.
+
 ## Flagged Report Actions
 
 Reviewing a flagged report in the admin panel (Flagged Reports tab) gives three outcomes, available for any report regardless of source:

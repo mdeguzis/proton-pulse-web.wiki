@@ -272,6 +272,25 @@ Auth level: service role (never expose this key client-side).
 
 ---
 
+### Edge Function: `flightless-benchmark` (#410)
+
+**URL:** `https://ilsgdshkaocrmibwdezk.supabase.co/functions/v1/flightless-benchmark?id=<benchmarkId>`
+
+CORS proxy for FlightlessSomething's per-benchmark stats endpoint (their REST API sends no `Access-Control-Allow-Origin`, so the browser cannot call it from our origin). Same shape as `protondb-summary`:
+
+- Public (`verify_jwt = false`), read-only, per-IP rate-limited.
+- Input is a numeric benchmark id only; the upstream is a fixed endpoint map (no arbitrary URL proxying).
+- Responses cached a day (`Cache-Control: max-age=86400`) -- benchmark data is immutable once uploaded.
+- Used by: the "Show data & graphs" expansion on `game-stats.html` (fetches per-run FPS stats + LTTB-downsampled series at click time, never during page load).
+
+---
+
+### App id remap: pgwiki -> pw_ (#406)
+
+Migration `20260726120000_migrate_pgwiki_ids_to_pw_hash.sql` remapped every stored `pgwiki:<slug>` app_id to its `pw_<hash>` form across 11 tables (`user_configs`, `user_configs_history`, `report_moderation`, `box_art_overrides`, `boxart_confirmed_ok`, `image_load_errors`, `report_votes`, `game_hides`, `user_report_drafts`, `flagged_reports`, `config_playtime`). The hash function lives in the database as `public.pcgw_slug_to_pw_id(slug text)` (pgcrypto, byte-identical to the Python and JS implementations) so stale-client writes can be re-run through the same UPDATEs.
+
+---
+
 ## Table Summary
 
 | Table | GET | POST | PATCH | DELETE | Who |

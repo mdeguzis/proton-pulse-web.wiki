@@ -11,7 +11,19 @@ Every game in Proton Pulse has a canonical `app_id`. The prefix (or lack thereof
 | bare digits | `steam` | `220` | Steam appid |
 | `gog:<id>` | `gog` | `gog:1207658691` | GOG productId |
 | `epic:<namespace>` | `epic` | `epic:orion` | Epic namespace |
-| `pgwiki:<slug>` | `pgwiki` | `pgwiki:The_Chronicles_of_Riddick:_Escape_from_Butcher_Bay` | PCGamingWiki page name (spaces -> underscores, MediaWiki convention) |
+| `pw_<hash>` | `pgwiki` | `pw_xd71ad9b` | PCGamingWiki page, hashed (#406, see below) |
+| `pgwiki:<slug>` | `pgwiki` (legacy) | `pgwiki:The_Chronicles_of_Riddick:_Escape_from_Butcher_Bay` | Pre-#406 slug form. Router redirects to `pw_`; type detection still recognizes it |
+| `mango_<hash>` | (map-only) | `mango_tkj8exd1` | FlightlessSomething benchmark whose game is not in our index (#410). Lives only in `flightless-benchmarks.json`; no search-index row |
+
+### pw_ hash ids (#406)
+
+PCGW pages have no store-assigned id, only a wiki page name. The old `pgwiki:<slug>` canonical ids were arbitrarily long, carried colons (two rounds of path bugs), and blew out dropdowns. The replacement is a deterministic hash: `pw_` + the first 48 bits of `sha256(<slug>)` encoded as 8 base36 chars.
+
+- Implemented identically in three places (verified byte-for-byte): `scripts/pipeline/pcgamingwiki_catalog.py::slug_to_pw_id`, `js/lib/app-id.js::pcgwSlugToPwId` (SubtleCrypto, used by the router redirect), and pgcrypto SQL in migration `20260726120000` (used to remap stored rows).
+- `pcgw-id-map.json` (pipeline output) maps `pw_` id -> slug for reverse lookups; the catalog entry also carries `slug`, `wiki_url`, and Steam/GOG cross-refs.
+- The PCGW catalog covers EVERY Windows game on the wiki (the old no-Steam/no-GOG filter is gone) so physical-copy owners can report against the PCGW entry even when a digital twin exists.
+- Old `#/app/pgwiki:<slug>` URLs redirect client-side: the router hashes the slug and replaces the location -- no map fetch needed.
+- `mango_<hash>` uses the same derivation over the normalized benchmark title.
 
 Adding a new prefix requires updates in lockstep -- if you skip any, cards and submits get misclassified silently:
 
