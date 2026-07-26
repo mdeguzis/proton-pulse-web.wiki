@@ -53,13 +53,22 @@ Body: {
 Used by: `app.js → submitReport()` (web, authenticated)  
 Used by: `src/lib/userConfigs.ts → submitUserConfig()` (plugin, adds `cpu_cores`, `display_resolution`, `steam_deck_model`)
 
-#### DELETE — user deletes own report
+#### PATCH — user unpublishes / republishes own report (#408)
+```
+PATCH /user_configs?id=eq.{reportId}
+Body: {"is_hidden": true}    # unpublish (hide from public reads)
+Body: {"is_hidden": false}   # republish
+```
+Unpublish never deletes. RLS ("public read non-hidden configs") excludes hidden rows from every public read; the owner still sees them on the profile page, badged Unpublished, with an in-place Publish button. Web reports have no cloud-sync twin, so a DELETE here would be unrecoverable.
+Used by: `js/profile/api/configs.js → unpublishReport() / republishReport()`
+
+#### DELETE — user deletes own report (profile page only)
 ```
 DELETE /user_configs
   ?client_id=eq.{clientId}&app_id=eq.{appId}
 Headers: x-client-id: {clientId}
 ```
-Used by: `app.js` delete-report-btn, `src/lib/userConfigs.ts → deleteMyReport()`
+Used by: `js/profile/api/configs.js → deleteMyReportsEverywhere()`, `src/lib/userConfigs.ts → deleteMyReport()`. The game page no longer offers Delete (#405).
 
 ---
 
