@@ -293,6 +293,16 @@ Controls and behavior:
 - Determinism tripwire: if >50% of the tree "changed", the log warns that some generator started embedding run-specific bytes.
 - Measured on staging (2026-07-24): bootstrap full sync of 186,921 files took 12,094 s; the next delta run uploaded 20 files in 97 s with `skipped_identical=154540` and 0 verify mismatches.
 
+Real-world timeframes (what to expect per deploy type):
+
+| Event | Files uploaded | Wall clock | When it happens |
+|---|---|---|---|
+| Bootstrap (first delta-mode deploy per bucket) | full tree (~187k) | staging 12,094 s (~3.4 h); prod 14,690 s (~4 h) | Once per bucket, ever -- or after deleting `_meta/data-manifest.json` to force a rebuild |
+| Steady-state delta | tens of files | ~1-4 min (dominated by manifest pull + hash diff, not upload) | Every normal pipeline run: only games with new reports change |
+| Growth event (a feature adds many files) | thousands to tens of thousands | ~40 min per ~35k files at R2's effective per-object write throughput | One-time per feature: #402 stub init added 34,160 files (42 min); #406 pw_ re-key + expanded PCGW catalog added 56,293 (44 min) |
+
+R2's practical per-object write ceiling (~13-15 objects/s sustained with `AWS_RETRY_MODE=adaptive`) is the whole story of these timings -- upload count, not byte volume, sets the wall clock. After a growth event the very next run is back to seconds-scale deltas. The uploader runs with `AWS_MAX_ATTEMPTS=10` + adaptive retry so R2's roughly 1/s per-object throttle backs off with jitter instead of failing the deploy (#379).
+
 ### Non-Steam cover probe retry (#392 follow-up)
 
 `nonsteam_images_probe.py` HEAD-checks every GOG/Epic cover URL before it ships in `nonsteam-images.json`. A transient CDN failure used to poison a working cover for a month (the `missing` status shared the 30-day OK TTL and the frontend map drops `missing` entries). Failed probes now retry after `MISSING_RETRY_DAYS = 3` and jump the backlog queue so the per-run probe cap can never starve them.
