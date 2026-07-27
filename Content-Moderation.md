@@ -109,6 +109,8 @@ Banned users are matched by `proton_pulse_user_id` (for signed-in users) or `cli
 
 ## Report lifecycle: edit window, unpublish, delete
 
+User-facing canonical version: [User-Policies](User-Policies). This section is the moderation-side view of the same contract.
+
 Policy (tracked in #389 and #398; the edit-window enforcement and the admin anonymize option are in-flight -- this section is the contract they implement):
 
 - **Reports are snapshots in time.** A user can freely edit their own report within **30 days of submission**. Past 30 days the report is frozen: the edit path becomes a NEW report submission (pre-filled from the old one, with a confirmation explaining why), so the historical record stays honest.

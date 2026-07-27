@@ -31,6 +31,7 @@ New contributor? Start here:
 - [API Reference](API-Reference) - Supabase REST endpoints and query shapes used by the site and plugin
 - [Supabase Voting](Supabase-Voting) - voting table schemas, RLS, and TrackedConfig fields
 - [Steam Auth Flow](Steam-Auth-Flow) - Steam sign-in flow used by the static site
+- [User Policies](User-Policies) - canonical lifecycle rules: 30-day edit window, unpublish vs delete, anonymization, approval re-review
 - [Content Moderation](Content-Moderation) - automated moderation pipeline, admin roles, and flagged report handling
 - [Report Notes Formatting](Report-Notes-Formatting) - inline macros (spoiler tags) supported in report notes
 - [Design Palette](Design-Palette) - color palette, typography, and UI component reference
