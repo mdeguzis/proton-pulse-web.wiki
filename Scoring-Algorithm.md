@@ -20,6 +20,19 @@ Unit tests: `src/lib/scoring.test.ts`
 
 The full weights table is also mirrored in `src/data/scoring-info.json` for external tools and the proton-pulse-web web app.
 
+### Canonical source policy
+
+The plugin's `src/lib/scoring.ts` is the **single source of truth** for tier + confidence math. The web has two consumers of that source, both read-only:
+
+1. `js/shared/scoring.js` -- slim JS mirror of the aggregation helpers (`pulseTierFromReports`, `tierFromReports`, `ratingMix`, `estimateScore`). Behavioural parity with the TS, no scoring changes ever originate here.
+2. `scoring-info.json` -- weights + constants exported from the plugin. Web loads it at runtime for the confidence breakdown page.
+
+Editing rule: change tier / confidence / weighting behaviour in the plugin's TS. Update the JS mirror in the same PR only when strictly needed for parity, never as the sole location. If the plugin adds / renames a rating tier or weight, expect a matching JS + JSON update and add a parity test on both sides.
+
+Rating-case normalization: ProtonDB CDN emits Capitalized ratings ("Borked", "Gold"), Supabase + plugin-native use lowercase. Every `RATING_SCORES[rating]` or `rating === 'borked'` lookup on either side must lowercase first, or capitalized inputs silently fall through to the 0-baseline. Guarded by regression tests in `scoring.test.ts` (plugin) and `scoringRatingCase.test.js` (web). See #427.
+
+Cross-link: decky-proton-pulse wiki's [Scoring-Algorithm](https://github.com/mdeguzis/decky-proton-pulse/wiki/Scoring-Algorithm) page states the same.
+
 ---
 
 ## Rating derivation
