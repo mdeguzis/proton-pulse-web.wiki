@@ -132,3 +132,49 @@ The hide is always reversible; there is no automated ban or ownership removal.
 - Memory rule "never extract/execute untrusted GH issue attachments" (session policy for me).
 - Issue #225 (resilience -- same "don't rely on humans catching every issue" theme).
 - [[Secrets-and-Environment]] -- where `VT_API_KEY` lives.
+
+## Security tab alerts -- proactive poll (#432)
+
+CI already fails PRs on npm audit, CodeQL analyze, Semgrep, and SBOM+Grype during the build. But alerts that persist in GitHub's Security tab -- open Dependabot advisories, unresolved code-scanning findings, secret-scanning hits -- do NOT fail any build. They sit there until someone loads the tab or reads GitHub's advisory email.
+
+Two mechanisms surface them proactively without any human polling:
+
+### `make security-check` (manual, on demand)
+
+Wraps [`scripts/check-github-security.sh`](https://github.com/mdeguzis/proton-pulse-web/blob/main/scripts/check-github-security.sh). Reads three APIs:
+
+- `repos/{owner}/{repo}/dependabot/alerts`
+- `repos/{owner}/{repo}/code-scanning/alerts`
+- `repos/{owner}/{repo}/secret-scanning/alerts`
+
+Prints one line per open alert with severity + source + location + URL, sorted critical first. Exits 1 if any critical or high alert is open. Override the fail-severity with `SEVERITY_FAIL=critical` (only critical) or `SEVERITY_FAIL=""` (never fail).
+
+When to run:
+
+- At the start of any session that touches security-relevant surfaces (auth, edge functions, DB access, CSP, secrets, admin, deletion / erasure flows).
+- Before opening OR merging any staging -> main PR. Include the summary in the PR comment when non-trivial.
+- After any Dependabot merge, lockfile change, or manual dep upgrade.
+
+### Nightly workflow
+
+[`.github/workflows/security-alerts-nightly.yml`](https://github.com/mdeguzis/proton-pulse-web/blob/main/.github/workflows/security-alerts-nightly.yml) runs the same script at 08:00 UTC every day. Fails the workflow run when any critical or high alert is open, which triggers GitHub's built-in Actions failure email to the repo owner. Also uploads a JSON summary artifact (30-day retention) for trend / diff review over time.
+
+Uses only `contents: read` + `security-events: read`. No PAT, no rotating secret.
+
+### Why NO Discord / Slack broadcast
+
+Deliberately absent. The reasoning:
+
+- Broadcasting an unpatched CVE + the affected package to a chat channel accelerates exploitation.
+- Discord webhook payloads have been scraped and archived in the wild, so "private channel" is not a trust boundary.
+- GitHub's own advisory email + Actions failure email land in the maintainer's inbox on the same schedule (and more reliably than a Discord ping).
+
+This overrides the general "notification links always required" pattern in [[Site-Design-Principles]] for security-advisory content only. Every other run / PR / issue notification keeps the plain-URL rule.
+
+### Responding to a `security-check` failure
+
+1. Load [the Security tab](https://github.com/mdeguzis/proton-pulse-web/security) and identify each open critical / high alert.
+2. For a Dependabot alert: upgrade the affected package (`npm install <pkg>@<safe>` or accept the auto-PR), run `make pre-push`, commit.
+3. For a code-scanning finding: patch the underlying code, or dismiss with a written justification via the Security tab UI ("false positive" / "won't fix" / "used in tests"). Dismissals are audited -- add a short reason.
+4. For a secret-scanning hit: revoke the leaked secret at its source (Supabase, GitHub, whatever), then remove the commit or add the secret to the ignore list via GitHub. The scanner does not remove the secret from git history -- that requires a separate rewrite.
+5. Re-run `make security-check`. It should exit 0 before promoting anything to prod.
