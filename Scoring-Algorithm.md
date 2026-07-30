@@ -170,7 +170,15 @@ Native Pulse reports (`source === 'user'`): -5 pts. All others: 0.
 
 The Pulse corpus is small right now, so individual Pulse reports carry less statistical weight than ProtonDB ones. The penalty goes away as the corpus grows. See `WEIGHTS.SOURCE_PULSE_PENALTY` to adjust.
 
-**8. Old borked staleness penalty**
+**8. Tinker penalty (#433)**
+
+Reports that required tinker steps get `TINKER_PENALTY = -5` off per-report confidence. Detected by `hasTinkerSteps`: `formResponses.isTinker === 'yes'`, a non-empty `tinkeringMethods` array, or `launchOptions` that go beyond the bare `%command%` template.
+
+Rationale (Rhedox on Discord, #433): tinker steps invite cargo-culting. Users copy launch options from strangers who did not explain why they work, so a stack of tinker reports is less trustworthy per-report than a stack of clean out-of-the-box reports. The rating itself is unchanged (tinker gold is still gold; a platinum tinker-with-oob=yes report still reads platinum); only confidence drops.
+
+At the per-game level, the aggregate confidence formula also multiplies by a `tinkerFactor = 1 - (tinkerShare * 0.15)` so a game with mostly tinker reports lands somewhere between 85% and 100% of its raw confidence. See "Confidence aggregation" below for the full formula.
+
+**9. Old borked staleness penalty**
 
 Borked reports older than 365 days: -20 pts. Otherwise: 0.
 
@@ -357,8 +365,9 @@ sampleFactor      = min(1, log2(max(1, effectiveN)) / log2(50))
 consistencyFactor = max(0, 1 - stdDev(ratingValues) / 2)     // 0.5 when no reports held
 freshnessFactor   = recency-weighted mean of report ages      // 0.5 when no reports held
 stalenessCap      = 1.0 under 1y median age .. 0.25 past 8y   // 1.0 when no reports held
+tinkerFactor      = 1 - (tinkerShare * 0.15)                  // 1.0 when no reports needed tinker steps
 
-confidencePct = min(95, round((sample*0.45 + consistency*0.35 + freshness*0.20) * 100 * stalenessCap))
+confidencePct = min(95, round((sample*0.45 + consistency*0.35 + freshness*0.20) * 100 * stalenessCap * tinkerFactor))
 ```
 
 Inputs:
@@ -366,6 +375,7 @@ Inputs:
 - **Held reports** -- every report we actually store (mirrored ProtonDB + native Pulse), weighted identically regardless of source. Pulse's richer form data enriches displays, not the math.
 - **liveExcess** -- ProtonDB's live aggregate total minus the mirrored count: real evidence of sample size but no tier/timestamp detail, so it feeds the sample factor only, at 0.4x.
 - **Summary-only games** (zero held reports, ProtonDB aggregate only): consistency and freshness score a neutral 0.5 -- unknown, not good -- which caps the maximum around 72%. An aggregate alone can never read "high confidence"; the breakdown page shows an explicit "ProtonDB aggregate only" factor line.
+- **tinkerFactor (#433)** -- computed only when held reports exist. `tinkerShare = tinkerCount / heldReports`, and `tinkerFactor = 1 - (tinkerShare * 0.15)`. A game where every held report needed tinker steps loses 15% off its final confidence; a game where none did keeps the full amount. Surfaces on the breakdown page as a "Tinker share cap" factor line when non-neutral.
 
 The cap is 95% -- no game can reach 100% confidence. `pulseTierFromReports` (js/shared/scoring.js) now returns the tier only; it deliberately carries no confidence fields.
 
@@ -501,6 +511,7 @@ NOTES_MAX: 10,
 PROTON_MATCH: 8,             // same major version
 PROTON_CLOSE: 4,             // 1 major version off
 SOURCE_PULSE_PENALTY: -5,    // native Pulse reports only, temporary
+TINKER_PENALTY: -5,          // report needed tinker steps (custom launch opts, isTinker, tinkeringMethods)
 PLAYTIME_UNDER_ONE_HOUR: 3,
 PLAYTIME_ONE_TO_FOUR_HOURS: 6,
 PLAYTIME_FOUR_TO_TEN_HOURS: 9,
