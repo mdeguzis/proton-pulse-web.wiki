@@ -62,6 +62,7 @@ Every HTML page ships a meta `Content-Security-Policy` tag. Adding a new remote 
 | `status.html` | `https://www.cloudflarestatus.com` | vendor status card polls Cloudflare Workers, KV, CDN, DNS health |
 | `status.html` | `https://pp-edge-status.mdeguzis.workers.dev` | Cloudflare Worker that caches edge-fn health signal |
 | all pages | `https://ilsgdshkaocrmibwdezk.supabase.co` | Supabase REST + edge functions |
+| all pages | script-src `https://static.cloudflareinsights.com` + connect-src `https://cloudflareinsights.com` | Cloudflare Web Analytics beacon (#436). Cloudflare Pages auto-injects `beacon.min.js` which POSTs RUM data to `cloudflareinsights.com`; the CSP was blocking both (96 script-src-elem violations in one day) so Web Analytics recorded nothing. First-party Cloudflare origin, no third-party data sharing |
 | `admin.html` | steamstatic (akamai/fastly/cloudflare), `images.gog-statics.com`, `cdn1.epicgames.com`, `cdn2.unrealengine.com`, `cdn.steamgriddb.com`, `cdn2.steamgriddb.com`, `images.pcgamingwiki.com` | Box Art Manager's Probe All does `fetch()` HEAD probes against every cover CDN; `connect-src` (not `img-src`) governs `fetch()`, so without these every probe died with a CSP violation |
 
 img-src additions (2026-07-25, all card-rendering pages): `https://cdn1.epicgames.com` + `https://cdn2.unrealengine.com`. `nonsteam-images.json` points ~6,800 Epic covers at cdn1.epicgames.com; before this every Epic cover was CSP-blocked at render. All cover CDNs verified to send `access-control-allow-origin: *`.
@@ -71,6 +72,7 @@ Related, not CSP: every cover-art `<img>` loader sets `referrerpolicy="no-referr
 Regression tests pin the origins so a future CSP edit that drops one fails locally instead of silently in prod:
 - `tests/statusCsp.test.js` covers `status.html`
 - `tests/steamImgFallback.test.js` covers the cover-CDN img-src set on card pages + the admin connect-src probe list
+- `tests/cloudflareInsightsCsp.test.js` pins the Cloudflare Web Analytics beacon origins on every CSP-bearing page
 
 ## Issue + PR attachment scanner (#228)
 
