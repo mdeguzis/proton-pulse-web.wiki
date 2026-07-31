@@ -322,7 +322,8 @@ Full-text search over the `search_index` Postgres table. Wikipedia's OpenSearch 
       "delisted": false,
       "adult": false,
       "replacedBy": null,
-      "steamType": "game"
+      "steamType": "game",
+      "trend": ""
     }
   ],
   "total": 1,
