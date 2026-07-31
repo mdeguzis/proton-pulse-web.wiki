@@ -291,6 +291,64 @@ Migration `20260726120000_migrate_pgwiki_ids_to_pw_hash.sql` remapped every stor
 
 ---
 
+## Edge function: `/functions/v1/search-games` (#434)
+
+Full-text search over the `search_index` Postgres table. Wikipedia's OpenSearch model -- server does FTS + adult/delisted gate + store filter and returns ranked hits with hidden-row counts. Replaces the pre-#434 pattern where every client downloaded `search-index.json` (12MB uncompressed) on every page load.
+
+**Endpoint:** `GET https://ilsgdshkaocrmibwdezk.supabase.co/functions/v1/search-games`
+
+**Query params:**
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `q` | string | required | 1-120 chars. Whitespace-tokenized and passed to `plainto_tsquery('english', ...)`. Numeric queries take the `app_id` prefix path via a `text_pattern_ops` index. |
+| `store` | string | `all` | One of `steam`, `gog`, `epic`, `pgwiki`, `all` |
+| `include_delisted` | boolean | `false` | When `false`, delisted rows are omitted and counted in `hiddenDelisted` |
+| `include_adult` | boolean | `false` | Same shape for Steam adult-content flag |
+| `limit` | integer | `24` | Clamped to `[1, 100]` |
+
+**Response shape:**
+```json
+{
+  "results": [
+    {
+      "appId": "220",
+      "title": "Half-Life 2",
+      "tier": "gold",
+      "source": "steam",
+      "protondbCount": 5,
+      "pulseCount": 2,
+      "releaseYear": 2004,
+      "delisted": false,
+      "adult": false,
+      "replacedBy": null,
+      "steamType": "game"
+    }
+  ],
+  "total": 1,
+  "hiddenDelisted": 0,
+  "hiddenAdult": 0,
+  "query": "half life 2",
+  "took_ms": 42
+}
+```
+
+**Auth:** `verify_jwt = false`. Public endpoint. Per-IP rate limit (30 req/min per Deno isolate) protects against a single-source scraper.
+
+**Data source:** `search_index` Postgres table populated at the tail end of `scripts/pipeline/finalize.py` via `sync_search_index()` (see Data-Pipeline.md).
+
+**Backing indexes** (`supabase/migrations/20260730170000_search_index_fts.sql`):
+- `search_index_docs_gin` (GIN on `tsvector` covering title + app_id + tier + source with weights A/B/C/C)
+- `search_index_appid_prefix_idx` (btree text_pattern_ops for numeric prefix matches)
+- `search_index_source_idx` (btree, for store filter)
+- Partial indexes on `delisted=true` and `adult=true` for cheap hidden-row counts
+
+**Static fallback:** `search-index.json` still ships on gh-pages as the pre-#434 blob. Nothing on the site fetches it for search anymore, but `js/app/components/home.js` still loads it for browse-page enrichment lookups (trend arrows, replaced_by, steam_type). Removing that dependency is a separate follow-up.
+
+**Analytics:** every invocation logs a row into `public.search_analytics` (fire-and-forget, non-blocking). Admin RPC `admin_search_analytics(days_back int default 7)` returns aggregated stats (totals, latency percentiles p50/p95/p99, hourly + daily breakdowns, top queries, top zero-hit queries, status split). Retention is 30 days via a probabilistic prune trigger. Renders in the Admin panel under Analytics > Search API.
+
+---
+
 ## Table Summary
 
 | Table | GET | POST | PATCH | DELETE | Who |
@@ -302,6 +360,8 @@ Migration `20260726120000_migrate_pgwiki_ids_to_pw_hash.sql` remapped every stor
 | `user_plugin_settings` | ✓ | ✓ | — | — | Plugin |
 | `config_playtime` | — | ✓ | ✓ | — | Plugin |
 | `config_playtime_totals` | ✓ | — | — | — | Plugin |
+| `search_index` | ✓ (SELECT only) | — | — | — | Web (via edge fn, service-role writes only) |
+| `search_analytics` | — | — | — | — | Admin only (via admin_search_analytics RPC) |
 
 ---
 
