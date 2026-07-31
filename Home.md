@@ -36,5 +36,6 @@ New contributor? Start here:
 - [Report Notes Formatting](Report-Notes-Formatting) - inline macros (spoiler tags) supported in report notes
 - [Design Palette](Design-Palette) - color palette, typography, and UI component reference
 - [Site Design Principles](Site-Design-Principles) - layout/grouping rules: cards, subheads, highlight banners
+- [Admin Analytics Tab](Admin-Analytics-Tab) - site traffic analytics: the `site_events` tracker contract, the `admin_analytics` RPC, bot + traffic-source identification, staging exclusion and page normalization, and Cloudflare Web Analytics
 - [Admin Logging Tab](Admin-Logging-Tab) - in-browser ring buffer of every frontend log + ppTrack call, filterable in `/admin.html`; the mobile debugging workflow that replaces remote devtools
 - [Admin Deployments Tab](Admin-Deployments-Tab) - last 15 deploy runs across the four deploy workflows in one view; answers "is my push live yet?" without cross-referencing `gh run list`

@@ -333,6 +333,33 @@ Full-text search over the `search_index` Postgres table. Wikipedia's OpenSearch 
 }
 ```
 
+### Browse mode (#437)
+
+Same endpoint, no query. Lets browse grids page the server instead of slicing the 11.8MB `search-index.json` blob client-side. Add `browse=1`:
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `browse` | boolean | required | `1` or `true` selects browse mode; `q` is ignored |
+| `store` | string | `all` | Same set as search |
+| `sort` | string | `popular` | One of `popular` (report count desc), `alpha` (title asc), `year` (release year desc, nulls last) |
+| `limit` | integer | `24` | Clamped to `[1, 100]` |
+| `offset` | integer | `0` | Page offset. Clamped to `>= 0` |
+| `include_delisted` / `include_adult` | boolean | `false` | Same gates as search |
+
+Response is the same row shape plus `total` (the full match count via PostgREST `Prefer: count=exact` on the `Content-Range` header), `offset`, `limit`, and `"mode": "browse"`. Client wrapper: `browseGames({ store, sort, limit, offset })` in `js/app/api/search-games.js`.
+
+### Batch-by-ids mode (#437)
+
+Shaped rows for a known set of app ids, so features that only need tier/title/counts for specific games (library synth, card enrichment) stop downloading the whole index. No adult/delisted gate -- the caller already holds these ids.
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `ids` | string | required | Comma-separated app ids. Digits-only filter is the injection guard; capped at 500 per call |
+
+Response: `{ results, total, mode: "batch", took_ms }`. Client wrapper: `getGamesByIds([appId, ...])` returns a `Map` keyed by appId string.
+
+Both modes share the search path's rate limit and `verify_jwt = false`. Consumer migration off the blob is tracked in #437.
+
 **Auth:** `verify_jwt = false`. Public endpoint. Per-IP rate limit (30 req/min per Deno isolate) protects against a single-source scraper.
 
 **Data source:** `search_index` Postgres table populated at the tail end of `scripts/pipeline/finalize.py` via `sync_search_index()` (see Data-Pipeline.md).
