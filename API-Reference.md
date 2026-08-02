@@ -359,7 +359,7 @@ Shaped rows for a known set of app ids, so features that only need tier/title/co
 
 Response: `{ results, total, mode: "batch", took_ms }`. Client wrapper: `getGamesByIds([appId, ...])` returns a `Map` keyed by appId string.
 
-Both modes share the search path's rate limit and `verify_jwt = false`. Consumer migration off the blob is tracked in #437.
+Both modes share the search path's rate limit and `verify_jwt = false`. The consumer migration off the blob (#437) is complete: search, the topbar dropdown, the app home, the landing grid, game pages, lookup and library tier charts, game-stats, confidence, box-art title fallbacks, my-reports fallbacks, the admin API explorer, and the submit page all resolve through this edge fn now. The one remaining runtime reader of the full `search-index.json` is the admin box-art tool (`js/admin/components/boxart.js`), which needs the entire catalog at once to compute which games lack art.
 
 **Auth:** `verify_jwt = false`. Public endpoint. Per-IP rate limit (30 req/min per Deno isolate) protects against a single-source scraper.
 
@@ -371,7 +371,7 @@ Both modes share the search path's rate limit and `verify_jwt = false`. Consumer
 - `search_index_source_idx` (btree, for store filter)
 - Partial indexes on `delisted=true` and `adult=true` for cheap hidden-row counts
 
-**Static fallback:** `search-index.json` still ships on gh-pages as the pre-#434 blob. Nothing on the site fetches it for search anymore, but `js/app/components/home.js` still loads it for browse-page enrichment lookups (trend arrows, replaced_by, steam_type). Removing that dependency is a separate follow-up.
+**Static fallback:** `search-index.json` still ships on gh-pages as the pre-#434 blob, and the pipeline keeps generating it, because the admin box-art tool loads the whole thing to build its "which games have no art" view. No user-facing page fetches it anymore. The app home, landing grid, and every other former consumer moved to the browse and batch modes above (#437). The dead in-app blob loader (`loadSearchIndex` / `searchIndex` / `searchIndexMatches`) was deleted from `js/app/components/search.js` at the same time; the lazy `search-index-steam-extended.json` stub index it lived next to is a separate, smaller file the game page still uses for long-tail lookups.
 
 **Analytics:** every invocation logs a row into `public.search_analytics` (fire-and-forget, non-blocking). Admin RPC `admin_search_analytics(days_back int default 7)` returns aggregated stats (totals, latency percentiles p50/p95/p99, hourly + daily breakdowns, top queries, top zero-hit queries, status split). Retention is 30 days via a probabilistic prune trigger. Renders in the Admin panel under Analytics > Search API.
 
