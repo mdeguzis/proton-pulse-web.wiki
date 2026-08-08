@@ -34,6 +34,7 @@ New contributor? Start here:
 - [User Policies](User-Policies) - canonical lifecycle rules: 30-day edit window, unpublish vs delete, anonymization, approval re-review
 - [Content Moderation](Content-Moderation) - automated moderation pipeline, admin roles, and flagged report handling
 - [Report Notes Formatting](Report-Notes-Formatting) - inline macros (spoiler tags) supported in report notes
+- [What Works? modal](What-Works-Modal) - per-game modal that aggregates common fixes, Proton versions, and launch options from the loaded reports (client-side, no pipeline)
 - [Design Palette](Design-Palette) - color palette, typography, and UI component reference
 - [Site Design Principles](Site-Design-Principles) - layout/grouping rules: cards, subheads, highlight banners
 - [Admin Analytics Tab](Admin-Analytics-Tab) - site traffic analytics: the `site_events` tracker contract, the `admin_analytics` RPC, bot + traffic-source identification, staging exclusion and page normalization, and Cloudflare Web Analytics
