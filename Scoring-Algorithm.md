@@ -31,6 +31,8 @@ Editing rule: change tier / confidence / weighting behaviour in the plugin's TS.
 
 Rating-case normalization: ProtonDB CDN emits Capitalized ratings ("Borked", "Gold"), Supabase + plugin-native use lowercase. Every `RATING_SCORES[rating]` or `rating === 'borked'` lookup on either side must lowercase first, or capitalized inputs silently fall through to the 0-baseline. Guarded by regression tests in `scoring.test.ts` (plugin) and `scoringRatingCase.test.js` (web). See #427.
 
+**ProtonDB rows are excluded from web aggregation (#474).** The web pipeline only scores rows with `source == "pulse"`. Archive rows still ingest but are filtered at `_compute_game_summary`, `generate_recent_reports`, `compute_stats`, and the frontend `fetchCdn`. The WEIGHTS math and per-report formula are unchanged -- the input set is just narrower. See the Data-Pipeline wiki's "ProtonDB decouple" section for the full filter list and the revert path.
+
 Cross-link: decky-proton-pulse wiki's [Scoring-Algorithm](https://github.com/mdeguzis/decky-proton-pulse/wiki/Scoring-Algorithm) page states the same.
 
 ---

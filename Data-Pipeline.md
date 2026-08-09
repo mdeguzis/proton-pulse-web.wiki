@@ -93,8 +93,51 @@ Each snapshot is the FULL cache state after that chunk, not a delta, so recovery
 1. **Restore chunk state from gh-pages** (`scripts/restore-chunk-state.sh`) -- Reads `.pipeline-state/manifest.json`, verifies every chunk in `expected_matrix` (the full plan from Stage 1) is present and completed, then gunzips the highest-numbered snapshot into `.cache/protondb-summary-probe-cache.json`. Aborts loud with `chunk NN missing since T` if a gap is found so runner-starvation incidents surface here instead of finalizing on stale data. See #171 Phase 2.
 2. **Backfill Probe Discoveries** -- Apps the probe found on ProtonDB but missing from local data get their live detailed reports fetched and written to year-bucket files.
 3. **Merge Pulse Reports** -- Pulls user-submitted configs from Supabase (`user_configs` table) and merges them into the same year-bucket files alongside ProtonDB data. See [Pulse Report Merge](#pulse-report-merge) below.
-4. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page.
+4. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page. Tail step syncs `search-index.json` into the Supabase `search_index` Postgres table (#434) so the API-backed search endpoint has fresh data.
 5. **Deploy** -- Force-pushes an orphan `gh-pages` branch with the full dataset plus static web app files.
+
+### Search index sync (#434)
+
+`scripts/pipeline/sync_search_index.py` runs at the very end of finalize.py. It reads the freshly-generated `search-index.json`, coerces each row into the Postgres shape (see `supabase/migrations/20260730170000_search_index_fts.sql`), and batched-upserts it into `search_index` via PostgREST with `Prefer: resolution=merge-duplicates`.
+
+Behavior:
+- **Non-blocking:** if `SUPABASE_SERVICE_KEY` is unset, or the sync fails on network/auth, the pipeline logs and continues. Static `search-index.json` still deploys as the fallback.
+- **Batched:** 500 rows per POST (tunable via `SEARCH_INDEX_SYNC_BATCH`). Full sync of ~100k rows takes ~30 seconds.
+- **Stale delete:** after upsert, the sync fetches all app_ids in the table and diffs against the live set from `search-index.json`. Anything the pipeline dropped gets DELETEd in batches of 200.
+- **Row shape:** only search-relevant columns (12 total). Extras like `pgw_os`, `pgw_engine`, `ac_status`, `ac_vendors` stay out of FTS since search does not match on them.
+- **Source of truth:** the static JSON is authoritative; the DB is a mirror. No two-way sync; the pipeline is the only writer (RLS enforces service-role only for INSERT/UPDATE/DELETE).
+
+The API endpoint (`supabase/functions/search-games/`) reads from this table. See [API-Reference.md](API-Reference.md#edge-function-functionsv1search-games-434) for the endpoint contract.
+
+## ProtonDB decouple (#474)
+
+Proton Pulse only counts and displays Pulse-sourced reports. ProtonDB archive rows still land on disk (the ingestion pipeline is untouched) but they do not contribute to any user-facing surface. This decision keeps the project's identity tied to its own submissions instead of Pulse-on-top-of-ProtonDB.
+
+What is filtered:
+
+- `finalize.py:_compute_game_summary` skips rows where `source != "pulse"` before scoring, counting, and trend computation. A game with only ProtonDB rows returns `tier="pending"` and both counts as 0.
+- `finalize.py:generate_recent_reports` walks every year file and only picks the latest timestamp from Pulse rows. A ProtonDB-only game never appears in Recent Reports.
+- `stats.py:compute_stats` skips ProtonDB rows before every counter increments. `by_source`, `by_year_source`, and all cross-tabs come out Pulse-only.
+- `js/app/api/protondb.js:fetchCdn` drops non-`pulse` rows from the per-game report JSON before the game page renders anything. Even stale ProtonDB rows in `data/{app}/latest.json` do not surface as report cards.
+
+What stays on:
+
+- ProtonDB ingestion (`process.py`, `backfill.py`, probe-chunks) still runs on every pipeline. The dead rows accumulate but cost nothing at runtime. This is the "keep infrastructure in place" contract.
+- The live "Check ProtonDB" button on the game page still works. It calls `fetchProtonDbLive` (not `fetchCdn`), which proxies through the `protondb-summary` Supabase edge function. User-triggered lookups are not affected.
+- Supabase edge functions and every static JSON file the pipeline produces retain their shapes. `search-index.json` still has the `protondbCount` slot, always populated as `0`.
+
+### How to revert if we change our mind
+
+The whole decouple is four small filters. To turn ProtonDB data back on, remove or invert each one:
+
+1. `scripts/pipeline/finalize.py::_compute_game_summary` -- restore the `if source == "pulse": pulse_count += 1 else: protondb_count += 1` branch so ProtonDB rows count again and contribute to scoring.
+2. `scripts/pipeline/finalize.py::generate_recent_reports` -- drop the inner `if source != "pulse": continue` and go back to reading `latest_ts` from all rows in the newest year file.
+3. `scripts/pipeline/stats.py::compute_stats` -- drop the `pulse_rows = [...]` filter at the top of the outer loop and read `reports` directly.
+4. `js/app/api/protondb.js::fetchCdn` -- drop the `rows.filter(...)` and return the raw array.
+
+Every filter is marked with `# Decoupled from ProtonDB (#474)` / `// Decoupled from ProtonDB (#474)`, so `grep -rn "Decoupled from ProtonDB"` finds the four sites instantly. A follow-up revert issue is tracked separately so this stays reversible in one focused commit.
+
+No migration or backfill is required to revert. The archive rows are already on disk and would immediately reappear in tiers, counts, and cards the next time the pipeline finalizes.
 
 ## Pulse Report Merge
 

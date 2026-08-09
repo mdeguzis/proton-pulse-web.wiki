@@ -212,3 +212,17 @@ The staging token is a fine-grained PAT scoped to `proton-pulse-web-staging` wit
 ## Secrets and environment
 
 Every secret this project reads -- Supabase edge-function secrets, GitHub Actions secrets, Discord webhooks -- is enumerated on the [[Secrets-and-Environment]] page. Consult it before adding a new secret so we can reuse existing names, and consult it during rotation so no location is missed.
+
+---
+
+## Reverting the ProtonDB decouple (#474)
+
+The site treats only `source == "pulse"` rows as real. ProtonDB archive rows still ingest but never surface. If we ever decide to fold them back in, the whole change is four small filters, all marked with `Decoupled from ProtonDB (#474)`:
+
+```bash
+grep -rn "Decoupled from ProtonDB" scripts/pipeline/ js/
+```
+
+That finds every filter site. See the [[Data-Pipeline#protondb-decouple-474]] section for the exact code to remove at each location, plus the "no migration needed" note (archive rows are already on disk).
+
+Follow-up issue tracks the revert path so it stays visible: search open issues for "revert" + "ProtonDB" in `mdeguzis/proton-pulse-web`.
