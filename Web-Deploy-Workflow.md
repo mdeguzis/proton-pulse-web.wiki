@@ -161,7 +161,7 @@ make cf-staging      # dispatches publish-shell.yml against staging
 
 ### Legacy targets
 
-`make gh-staging` still exists and deploys to the retired `mdeguzis.github.io/proton-pulse-web-staging` GitHub Pages repo (that URL now 301-redirects, so the deploy has no visible effect). Kept as a rollback path only -- see [Rollback to GitHub Pages](#rollback-to-github-pages).
+`make gh-staging` was REMOVED on 2026-08-14. It deployed to the retired `mdeguzis.github.io/proton-pulse-web-staging` repo, whose URL now 301-redirects, so the deploy had no visible effect. It survived as a rollback path and became a trap: the name reads like the obvious way to preview staging, so it got run while the reviewer sat waiting on `staging.proton-pulse.com`. Use `make cf-staging`. To roll back to GitHub Pages, dispatch the workflow directly, see [Rollback to GitHub Pages](#rollback-to-github-pages).
 
 ---
 
@@ -244,7 +244,7 @@ make cf-prod        # dispatches publish-shell.yml against main
 
 ### Legacy target
 
-`make gh-pages-only` still exists and deploys to the `gh-pages` branch of the main repo. GitHub Pages will still build that branch, but the DNS for `www.proton-pulse.com` now points at CF Pages so the gh-pages deploy is only reachable via the `mdeguzis.github.io/proton-pulse-web/` URL. Kept as a rollback option -- see [Rollback to GitHub Pages](#rollback-to-github-pages).
+`make gh-pages-only` was REMOVED on 2026-08-14 for the same reason as `gh-staging`. It deployed to the `gh-pages` branch, which GitHub Pages still builds, but DNS for `www.proton-pulse.com` points at CF Pages so that deploy was only reachable at `mdeguzis.github.io/proton-pulse-web/`. Prod shell deploys are automatic on push to `main` via publish-shell.yml; `make cf-prod` forces a re-deploy. To roll back to GitHub Pages, dispatch the workflow directly, see [Rollback to GitHub Pages](#rollback-to-github-pages).
 
 ---
 
@@ -267,7 +267,7 @@ Staging has three deploy targets. Pick the smallest one that actually exercises 
 ```mermaid
 flowchart TD
     A[Change on staging] --> B{Touches JS / CSS / HTML only?}
-    B -- yes --> C[make gh-staging<br/>~2 min<br/>shell only, staging reads prod data]
+    B -- yes --> C[make cf-staging<br/>~2 min<br/>shell only, staging reads prod data]
     B -- no --> D{Touches finalize.py or<br/>search-index / recent-reports /<br/>stats / most_played shape only?}
     D -- yes --> E[make gh-staging-finalize<br/>~5 min<br/>skip probe + build,<br/>restore prod chunk state,<br/>rerun finalize + stats,<br/>push to staging repo]
     D -- no --> F[make gh-staging-pipeline<br/>~30 min<br/>full pipeline against staging,<br/>push to staging repo]
@@ -396,7 +396,7 @@ Not a failure. `.github/workflows/backup.yml` runs on `workflow_run: completed` 
 If you need to promote to production without going through the staging sync check (e.g. a hotfix that was already verified live):
 
 ```bash
-FORCE_DEPLOY=1 make gh-pages-only
+FORCE_DEPLOY=1 gh workflow run update-data.yml --field pages_only=true
 ```
 
 Use this sparingly. It bypasses the staging SHA check entirely.
