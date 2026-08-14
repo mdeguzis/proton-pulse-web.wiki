@@ -305,6 +305,7 @@ Full-text search over the `search_index` Postgres table. Wikipedia's OpenSearch 
 | `store` | string | `all` | One of `steam`, `gog`, `epic`, `pgwiki`, `all` |
 | `include_delisted` | boolean | `false` | When `false`, delisted rows are omitted and counted in `hiddenDelisted` |
 | `include_adult` | boolean | `false` | Same shape for Steam adult-content flag |
+| `vr` | string | `any` | VR capability filter (#246). `any` no filter, `vr` any VR title, `only` headset required, `flat` playable on a monitor (hides VR-only). Unknown values fall back to `any` rather than 400ing, so an old client passing junk still gets results. |
 | `limit` | integer | `24` | Clamped to `[1, 100]` |
 
 **Response shape:**
@@ -323,7 +324,8 @@ Full-text search over the `search_index` Postgres table. Wikipedia's OpenSearch 
       "adult": false,
       "replacedBy": null,
       "steamType": "game",
-      "trend": ""
+      "trend": "",
+      "vr": null
     }
   ],
   "total": 1,
@@ -346,8 +348,9 @@ Same endpoint, no query. Lets browse grids page the server instead of slicing th
 | `limit` | integer | `24` | Clamped to `[1, 100]` |
 | `offset` | integer | `0` | Page offset. Clamped to `>= 0` |
 | `include_delisted` / `include_adult` | boolean | `false` | Same gates as search |
+| `vr` | string | `any` | Same VR filter as search |
 
-Response is the same row shape plus `total` (the full match count via PostgREST `Prefer: count=exact` on the `Content-Range` header), `offset`, `limit`, and `"mode": "browse"`. Client wrapper: `browseGames({ store, sort, limit, offset })` in `js/app/api/search-games.js`.
+Response is the same row shape plus `total` (the full match count via PostgREST `Prefer: count=exact` on the `Content-Range` header), `offset`, `limit`, and `"mode": "browse"`. Client wrapper: `browseGames({ store, sort, limit, offset, vr })` in `js/app/api/search-games.js`.
 
 ### Batch-by-ids mode (#437)
 

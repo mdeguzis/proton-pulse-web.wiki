@@ -33,9 +33,23 @@ Pulse-native compatibility reports submitted via the **web app**. One report per
 | `enabled_vars` | `jsonb` | Map of enabled environment variables |
 | `confidence_score` | `smallint` | 0–200; null if not computed |
 | `source` | `text` | `proton-pulse` (web) or `web-linux` / `web-windows` / `web-macos` / `web-steamdeck` |
+| `run_type` | `text` | Which runtime: `native` / `proton` / `proton-ge` / `proton-cachyos` / ... Canonical values in `js/shared/run-type.js` |
+| `play_mode` | `text` | How the reporter played: `flat` or `vr` (#246). Null on legacy rows -- readers must treat null as unknown, NOT as flatscreen, or a VR report submitted before this shipped gets mislabeled |
+| `vr_runtime` | `text` | Only meaningful when `play_mode = 'vr'`: `steamvr` / `wivrn` / `alvr` / `monado` / `other`. Vocabulary matches [VRDB](https://github.com/Respuit/VRDB) so their reports and ours line up. Canonical values in `js/shared/vr.js` |
+| `vr_device` | `text` | Headset, picked from a canonical list with an Other free-text fallback. Capped at 64 chars |
 | `created_at` | `timestamptz` | Insert time |
 
-**Check constraints:** `rating`, `os`, `proton_version` (regex), `ram` (regex), `gpu_vendor`, `source`, `confidence_score` range.
+**Check constraints:** `rating`, `os`, `proton_version` (regex), `ram` (regex), `gpu_vendor`, `source`, `confidence_score` range, `run_type` (regex), `play_mode` (`flat`/`vr`), `vr_runtime` (regex), `vr_device` (length).
+
+**Play mode vs run type vs VR capability** (#246) -- three axes that are easy to conflate:
+
+| Axis | Where | Meaning |
+|---|---|---|
+| `run_type` | `user_configs` | Which runtime the reporter used (Proton flavour or native) |
+| `play_mode` | `user_configs` | Whether they played flat or in a headset |
+| `vr` | `search_index` | What the GAME supports: `null`, `supported`, or `only` |
+
+A game can support VR while the reporter played it flat. VR reports are never averaged with flatscreen ones -- "runs great" means something very different at 90Hz in stereo.
 
 **Unique constraint:** `(client_id, app_id)` — one report per browser per game.
 
