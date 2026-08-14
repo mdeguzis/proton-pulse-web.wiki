@@ -44,7 +44,7 @@ Tools:
 - Edge worker: `pp-edge-status` on Cloudflare Workers, powers the status page probe.
 - Secrets involved in all of the above (the two-token Cloudflare split, R2 scope): see the Cloudflare Pages + R2 section of [[Secrets-and-Environment]].
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
-- Discord server: check pinned invite `https://discord.gg/UdPaEsMtd`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
+- Discord server: check pinned invite `https://discord.gg/3XskyBRswp`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
 - GH Pages plumbing (`gh-pages` branch + `mdeguzis/proton-pulse-web-staging` repo) is preserved as the rollback path only. Nothing points to it in the live config.
 
 ### Security scanner + moderation infrastructure

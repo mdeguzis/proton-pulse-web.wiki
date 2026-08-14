@@ -19,7 +19,7 @@ Reports are snapshots in time. Editing a very old report muddies the historical 
 - You can freely edit your own report for **30 days after submission**. The edit screen shows how many days remain.
 - Editing a currently published report puts it back into **pending review** until the daily pipeline re-approves it. This is stated on the edit screen, not a popup.
 - **After 30 days the report locks.** The Edit / Delete / Unpublish buttons on your profile disable; clicking one explains the policy and links here.
-- Corrections to a locked report go through a moderator (ask on [Discord](https://discord.gg/UdPaEsMtd)): the moderator can delete it entirely or anonymize it. If your experience with the game changed, submit a fresh report instead -- that is the intended path, and it keeps the historical trail honest.
+- Corrections to a locked report go through a moderator (ask on [Discord](https://discord.gg/3XskyBRswp)): the moderator can delete it entirely or anonymize it. If your experience with the game changed, submit a fresh report instead -- that is the intended path, and it keeps the historical trail honest.
 
 Tracking: #389 (window + edits-become-new-reports), #398 (moderator resolution).
 
