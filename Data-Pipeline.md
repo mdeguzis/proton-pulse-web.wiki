@@ -94,7 +94,8 @@ Each snapshot is the FULL cache state after that chunk, not a delta, so recovery
 2. **Backfill Probe Discoveries** -- Apps the probe found on ProtonDB but missing from local data get their live detailed reports fetched and written to year-bucket files.
 3. **Merge Pulse Reports** -- Pulls user-submitted configs from Supabase (`user_configs` table) and merges them into the same year-bucket files alongside ProtonDB data. See [Pulse Report Merge](#pulse-report-merge) below.
 4. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page. Tail step syncs `search-index.json` into the Supabase `search_index` Postgres table (#434) so the API-backed search endpoint has fresh data.
-5. **Deploy** -- Force-pushes an orphan `gh-pages` branch with the full dataset plus static web app files.
+5. **Fetch plugin-sourced data files** (`scripts/fetch-plugin-data.sh`) -- Pulls `form-schema.json` and `scoring-info.json` from decky-proton-pulse `main` into `/tmp/protondb-output/`. The run fails if either fetch fails or the body is not valid JSON. Before #546 nothing put them there, so every nightly Cloudflare deploy shipped prod without them and the submit form broke on the HTML fallback.
+6. **Deploy** -- `scripts/publish-cloudflare.sh` syncs `data/` to R2 and deploys the shell to Cloudflare Pages. The orphan `gh-pages` push only runs when `deploy_target` is not `cloudflare` (rollback path).
 
 ### Search index sync (#434)
 
@@ -303,6 +304,8 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `flightless-review-queue.json` | `flightless_benchmarks.py` | Near-miss matches (similarity 0.5 to 0.9) awaiting manual assignment in the future admin panel. Manual overrides always beat the auto-matcher. |
 | `flightless-benchmarks-cache.json` | `flightless_benchmarks.py` | Raw benchmark sweep plus `fetched_at` (daily-ish TTL). On-disk fallback when FlightlessSomething is unreachable. |
 | `stats.json` | `stats.py` | Aggregate counts for the /stats page |
+| `form-schema.json` | `fetch-plugin-data.sh` | Copied as-is from the plugin repo (`src/data/form-schema.json` on `main`). Feeds the submit form OS dropdown, GPU vendors and Proton versions. A change to the plugin copy reaches the site on the next pipeline run or shell deploy. |
+| `scoring-info.json` | `fetch-plugin-data.sh` | Copied as-is from the plugin repo. WEIGHTS mirror the confidence breakdown page reads at runtime. |
 
 ### Per-game report buckets (`data/{appId}/`)
 
