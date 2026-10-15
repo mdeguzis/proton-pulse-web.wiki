@@ -207,6 +207,10 @@ The `.cache/` directory is persisted across runs via GitHub Actions `actions/cac
 
 Each stage saves its cache under a unique key (`build`, `chunk-N`, `final`) so they don't collide.
 
+The finalize probe caches also live here, under `.cache/probe-caches/` (#258): `game-images-cache.json`, `game-images-skip.json`, `nonsteam-images-cache.json`, `release-years-cache.json` and `app-id-validation-cache.json`. `scripts/probe-cache-sync.sh restore` copies them into the output dir right after the Actions cache is restored, and `save` copies them back before it is saved. A missing or corrupt file is skipped in either direction and logged.
+
+These caches used to round-trip through the `gh-pages` branch. The Cloudflare deploy (#362) never writes back to `gh-pages`, so from 2026-08-23 every run started from that day's snapshot, found every entry past its TTL, used its whole probe cap re-checking them and threw the results away. The `gh-pages` copy is still used as the seed when the Actions cache has been evicted (7 days without a run).
+
 ## Environment Variables
 
 | Variable | Default | Purpose |
@@ -290,7 +294,7 @@ The pipeline writes these files to `/tmp/protondb-output/` during Stage 3 (`fina
 | `steam-catalog.json` | `most_played.py` | `{ appId: name }` for Steam chart games with no ProtonDB data (see below) |
 | `game-images.json` | `game_images.py` | `{ appId: url }` for games where the standard CDN header URL 404s (hashed paths) |
 | `game-images-cache.json` | `game_images.py` | Unified probe cache tracking status + probed date per app ID |
-| `release-years-cache.json` | `release_years.py` | `{ appId: year }` cache for Steam apps whose titles collide with another game's. Release dates never change, so this accumulates over time (#109 committed to gh-pages so the 200/run probe cap isn't burned from scratch on every run). |
+| `release-years-cache.json` | `release_years.py` | `{ appId: year }` cache for Steam apps whose titles collide with another game's. Release dates never change, so this accumulates over time. Carried between runs in the Actions cache (#258) so the 200/run probe cap isn't burned from scratch every run. |
 | `anti-cheat.json` | `anti_cheat.py` | `{ steamAppId: { status, vendors[] } }` mirror of AreWeAntiCheatYet (CC-BY). Consumed by the plugin + game-page metadata modal for a per-game AC badge (#242). Statuses lowercased to `supported`/`running`/`broken`/`denied`/`planned`. |
 | `anti-cheat-cache.json` | `anti_cheat.py` | Same data plus `fetched_at` timestamp so the enricher can rate-limit itself to the upstream freshness window (12h TTL). Falls back to the on-disk cache when the upstream is unreachable so a bad network run never wipes the enrichment. |
 | `vrdb.json` | `vrdb.py` | `{ generated_at, source, site, license, ratings, games: { steamAppId: { title, reports, runtimes: { runtime: { count, best, worst } }, devices[], latest } } }` from [VRDB](https://github.com/Respuit/VRDB) (MIT), the community VR-on-Linux database behind db.vronlinux.org (#246). Their scale is 1-5 where **lower is better** (1 = Perfect, 5 = Crashes or won't start), the inverse of a Pulse tier. DISPLAY-ONLY: never feeds confidence or tier math -- it is a different methodology on a different sample, rendered as its own attributed panel on the game page. Roughly 300 of their 6079 tracked games carry reports. |
