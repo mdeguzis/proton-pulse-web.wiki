@@ -207,11 +207,13 @@ The `.cache/` directory is persisted across runs via GitHub Actions `actions/cac
 
 Each stage saves its cache under a unique key (`build`, `chunk-N`, `final`) so they don't collide.
 
-The finalize probe caches also live here, under `.cache/probe-caches/` (#258): `game-images-cache.json`, `game-images-skip.json`, `nonsteam-images-cache.json`, `release-years-cache.json`, `app-id-validation-cache.json` and `steam-type-cache.json`. `scripts/probe-cache-sync.sh restore` copies them into the output dir right after the Actions cache is restored, and `save` copies them back before it is saved. A missing or corrupt file is skipped in either direction and logged.
+The finalize probe caches also live here, under `.cache/probe-caches/` (#258): `game-images-cache.json`, `game-images-skip.json`, `nonsteam-images-cache.json`, `release-years-cache.json`, `app-id-validation-cache.json`, `steam-type-cache.json` and `sgdb-covers-cache.json`. `scripts/probe-cache-sync.sh restore` copies them into the output dir right after the Actions cache is restored, and `save` copies them back before it is saved. A missing or corrupt file is skipped in either direction and logged.
 
 These caches used to round-trip through the `gh-pages` branch. The Cloudflare deploy (#362) never writes back to `gh-pages`, so from 2026-08-23 every run started from that day's snapshot, found every entry past its TTL, used its whole probe cap re-checking them and threw the results away. The `gh-pages` copy is still used as the seed when the Actions cache has been evicted (7 days without a run).
 
 `steam-type-cache.json` was hit hardest. It was never seeded at the start of finalize, only merged in at the gh-pages deploy by `preserve-steam-type-cache.sh`, so on the Cloudflare path every run started empty and fetched the same first 200 app ids. By 2026-10-15 only 187 of 33,309 Steam rows in `search-index.json` had a `steamType` (column 11). It is now seeded from `gh-pages` like the other caches and carried forward in the Actions cache.
+
+`sgdb-covers-cache.json` had never been persisted at all, so the SGDB phase probed the same alphabetically-first 100 Epic ids every night and shipped the same 15 covers. Persisting it alone would still stall: in sorted order the first ~3,000 ids go stale after 30 days and win the 100-probe cap again every night. `generate_sgdb_covers` now probes never-tried ids (and 429 give-ups) before stale refreshes, so it works through all 15,384 candidates in about 155 nights before refreshing.
 
 ## Environment Variables
 
