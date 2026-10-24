@@ -67,6 +67,8 @@ The site was migrated off GitHub Pages onto Cloudflare Pages. Two projects:
 
 Per-game data buckets (~187k files) live in the R2 bucket `proton-pulse-data`, served at `data.proton-pulse.com`. The Pages projects only host the shell + a few dozen small top-level JSON files.
 
+Because the Pages host has no `data/` files, a request for `/data/...` there would fall through to the SPA shell and come back as HTML with a 200. `publish-cloudflare.sh` writes a `_redirects` rule, `/data/* $DATA_BASE/data/:splat 302`, so anything still using the old path lands on R2. Plugin builds up to v1.15.0 rely on it (decky-proton-pulse#131, #562). New code should go to `data.proton-pulse.com` directly (the web app uses `dataUrl()`).
+
 **Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
 
 The retired GitHub Pages deploy path (`gh-pages` branch + `pages-build-deployment`) is kept as a rollback option only; see [Rollback to GitHub Pages](#rollback-to-github-pages).
