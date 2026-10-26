@@ -8,7 +8,7 @@ Filed as issue [#254](https://github.com/mdeguzis/proton-pulse-web/issues/254). 
 
 The health check runs on a Cloudflare Worker called `pp-edge-status`, not GitHub Actions. GitHub's `schedule:` cron was best-effort: runs drifted 15 to 45+ minutes under load, got skipped, and got auto-disabled after 60 days of repo inactivity. It also only wrote `edge-status.json` to the prod `gh-pages` branch, so the staging status page had no live data. A Cloudflare Cron Trigger fires on time, and one CORS endpoint feeds both prod and staging.
 
-The old `.github/workflows/edge-fn-health.yml` (running `scripts/check-edge-fn-health.sh`) stays as a manual `workflow_dispatch` backstop that still writes the static `edge-status.json`. Its `schedule:` block is removed once the worker heartbeat is confirmed in prod. The bash script's `FNS=()` array is the source of truth the worker's `FNS` list is kept in sync with (a test enforces parity).
+The old `.github/workflows/edge-fn-health.yml` (running `scripts/check-edge-fn-health.sh`) is now `workflow_dispatch` only, for debugging the check script by hand. Its `schedule:` block was removed in [#519](https://github.com/mdeguzis/proton-pulse-web/issues/519) after the worker was confirmed live; the `edge-status.json` it writes to gh-pages has no readers any more. The bash script's `FNS=()` array is the source of truth the worker's `FNS` list is kept in sync with (a test enforces parity).
 
 ## Where everything lives
 
@@ -25,7 +25,6 @@ The old `.github/workflows/edge-fn-health.yml` (running `scripts/check-edge-fn-h
 | Backstop health script | `scripts/check-edge-fn-health.sh` |
 | Backstop cron workflow | `.github/workflows/edge-fn-health.yml` (dispatch-only) |
 | Discord incident notifier | `.github/workflows/discord-incidents.yml` |
-| Static fallback data | `edge-status.json` (on gh-pages) |
 | Topbar dot markup + fetch | `js/lib/topbar.js` (`wireStatusDot`) |
 | Topbar dot styles | `css/shared/topbar.css` |
 
@@ -55,7 +54,7 @@ It also binds a KV namespace `EDGE_STATUS_KV` (id in `wrangler.toml`). If moving
 | `POST /` | Admin-only "Check now" (see below). |
 | `OPTIONS /` | CORS preflight. |
 
-`EDGE_STATUS_ENDPOINT` in `js/status/main.js` holds the worker URL. If it is `''`, the page falls back to the static `edge-status.json`, so the page keeps working before the worker is wired in or if the worker is unreachable.
+`EDGE_STATUS_ENDPOINT` in `js/status/main.js` holds the worker URL, and it is the page's only data source. There used to be a fallback to a static `edge-status.json`, but since the move to Cloudflare Pages that path returns the site's HTML with a 200, so the fallback could only fail with a JSON parse error. It was removed in #519. If the worker is unreachable, the page shows "Could not load status data" with "Status service unreachable" and the HTTP status.
 
 ### HTTP code mapping
 
@@ -98,7 +97,7 @@ Each function's source: `supabase/functions/<name>/index.ts`.
 
 `js/status/main.js` boots on page load and does two things in parallel:
 
-1. **Service list**: `fetchStatusPayload()` tries `EDGE_STATUS_ENDPOINT` (the worker) first and falls back to the static `edge-status.json` via `dataUrl()` if the worker is unset or unreachable. Renders one clickable card per service, auto-refreshing every 60 seconds.
+1. **Service list**: `fetchStatusPayload()` reads `EDGE_STATUS_ENDPOINT` (the worker). Renders one clickable card per service, auto-refreshing every 60 seconds; a worker failure shows the error state with the reason.
 2. **Announcements**: fetches the public GitHub issues API for the repo, filtered to `label=incident&state=all`, unauthenticated. Renders open incidents first (yellow left border), then resolved ones (muted). Also auto-refreshes every 5 minutes.
 
 Clicking a service card opens a modal (see `openServiceModal` in `main.js`). The modal has:
