@@ -24,7 +24,7 @@ The full weights table is also mirrored in `src/data/scoring-info.json` for exte
 
 The plugin's `src/lib/scoring.ts` is the **single source of truth** for tier + confidence math. The web has two consumers of that source, both read-only:
 
-1. `js/shared/scoring.js` -- slim JS mirror of the aggregation helpers (`pulseTierFromReports`, `tierFromReports`, `ratingMix`, `estimateScore`). Behavioural parity with the TS, no scoring changes ever originate here.
+1. `js/shared/scoring.js` -- slim JS mirror of the aggregation helpers (`pulseTierFromReports`, `pulseTierDerivation`, `ratingMixSummary`, `tierFromReports`, `ratingMix`, `estimateScore`). Behavioural parity with the TS, no scoring changes ever originate here.
 2. `scoring-info.json` -- weights + constants exported from the plugin. Web loads it at runtime for the confidence breakdown page.
 
 Editing rule: change tier / confidence / weighting behaviour in the plugin's TS. Update the JS mirror in the same PR only when strictly needed for parity, never as the sole location. If the plugin adds / renames a rating tier or weight, expect a matching JS + JSON update and add a parity test on both sides.
@@ -303,9 +303,9 @@ After confidence is computed, reports become `ScoredReport` (extends `CdnReport`
 
 The web app (`game-page.js`, `game-stats/main.js`) uses a **unified recency-weighted tier** across ALL reports regardless of source (ProtonDB + Pulse). Source does not affect scoring — every report is weighted identically through the same algorithm.
 
-**Function:** `pulseTierFromReports(allReports, liveExcess)` in `js/shared/scoring.js`
+**Function:** `pulseTierFromReports(allReports, liveExcess)` in `js/shared/scoring.js`. It returns the tier from `pulseTierDerivation(reports)`, which holds the whole working: per-report score and recency weight, per-tier and per-recency totals, the weighted average and the tier.
 
-The stats page exposes the full derivation in the "Why this tier" section at `game-stats.html?app=<id>#tier-breakdown`.
+The confidence page (`confidence.html?app=<id>`) shows that working in its "Why <tier>?" panel. Since #193 the panel renders straight from `pulseTierDerivation` and `ratingMixSummary` instead of keeping its own copy of the numbers, so it always explains the calculation the site actually ran. The scores, thresholds and recency buckets below are exported from `js/shared/scoring.js` as `RATING_SCORE`, `TIER_THRESHOLDS` and `RECENCY_BUCKETS`. A report's bucket comes from its exact age; the day count shown is rounded for display only.
 
 ### Tier aggregation
 
