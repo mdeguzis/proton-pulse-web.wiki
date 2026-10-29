@@ -135,6 +135,14 @@ The hide is always reversible; there is no automated ban or ownership removal.
 - Issue #225 (resilience -- same "don't rely on humans catching every issue" theme).
 - [[Secrets-and-Environment]] -- where `VT_API_KEY` lives.
 
+## Report writes and flagging (RLS, 2026-10-29)
+
+Reports in `user_configs` can only be changed by their owner. Flagging is the one thing anyone can do to someone else's report, and it never writes the row from the browser. The site calls the `submit_flag` RPC, which inserts into `flagged_reports`, and the `trg_sync_user_configs_is_flagged` trigger sets `is_flagged` on the report.
+
+Until 2026-10-29 there was also an UPDATE policy on `user_configs` named "Anyone can flag a report". Its USING clause was `true` and its check only required `is_flagged = true` on the new row, so a caller with the public anon key could rewrite any column of any report as long as it also set the flag. Migration `20261029230000_drop_user_configs_anyone_can_flag_update.sql` dropped it. We found no sign it was ever used: no report had been flagged and the history table showed no edits to ratings or notes.
+
+`tests/rlsRegression.test.js` pins this. An anon caller and a signed-in non-owner both get 0 rows back when they update another report, and the suite fails if any UPDATE policy on `user_configs` has a `true` qual again. When you add a permissive policy anywhere, check what else it lets through. Policies are OR'd together, so a narrow purpose doesn't make a policy narrow.
+
 ## Security tab alerts -- proactive poll (#432)
 
 CI already fails PRs on npm audit, CodeQL analyze, Semgrep, and SBOM+Grype during the build. But alerts that persist in GitHub's Security tab -- open Dependabot advisories, unresolved code-scanning findings, secret-scanning hits -- do NOT fail any build. They sit there until someone loads the tab or reads GitHub's advisory email.
