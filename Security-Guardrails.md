@@ -143,6 +143,12 @@ Until 2026-10-29 there was also an UPDATE policy on `user_configs` named "Anyone
 
 `tests/rlsRegression.test.js` pins this. An anon caller and a signed-in non-owner both get 0 rows back when they update another report, and the suite fails if any UPDATE policy on `user_configs` has a `true` qual again. When you add a permissive policy anywhere, check what else it lets through. Policies are OR'd together, so a narrow purpose doesn't make a policy narrow.
 
+### Report approvals (2026-10-30)
+
+Only moderators write `report_approvals`. The pipeline approves with the service key, which skips RLS. Admins approve from the Pending tab with the `manage_reports` permission. A signed-in owner can delete the approval on their own report so an edit gets reviewed again. Reading stays public because the pending badge needs it.
+
+Before 2026-10-30 the table had a `FOR ALL` policy with `true` on both sides, named as if it were for the service role. The service role never needed it, so all it did was let the anon key approve any report. Migration `20261030010000_lock_report_approvals_writes.sql` replaced it and revoked anon's write grants. The tests in `tests/rlsRegression.test.js` check that anon gets permission denied, that a signed-in non-moderator changes nothing, and that no permissive write policy is left on the table.
+
 ## Security tab alerts -- proactive poll (#432)
 
 CI already fails PRs on npm audit, CodeQL analyze, Semgrep, and SBOM+Grype during the build. But alerts that persist in GitHub's Security tab -- open Dependabot advisories, unresolved code-scanning findings, secret-scanning hits -- do NOT fail any build. They sit there until someone loads the tab or reads GitHub's advisory email.
