@@ -85,8 +85,9 @@ Scope gotcha (the #380 bucket split): the R2 API token must cover **all three** 
 | Secret | Purpose | Notes |
 |---|---|---|
 | `CODECOV_TOKEN` | Upload Jest + pytest coverage from `ci.yml` to Codecov | Not required for CI to pass -- coverage upload is best-effort |
-| `BACKUP_REPO_TOKEN` | `backup.yml` uses this to push nightly Supabase dumps to a private mirror | Fine-grained PAT on the backup repo, Contents: RW |
-| `BACKUP_HMAC_SECRET` | HMAC signature on the dump so we can detect tampering on restore | Any random 32+ byte string |
+| `BACKUP_REPO_TOKEN` | `backup.yml` uses this to push its exports to `mdeguzis/proton-pulse-data-backup` (a public repo; ids are pseudonymized) | Fine-grained PAT on the backup repo, Contents: RW |
+| `BACKUP_HMAC_SECRET` | Key `backup.yml` uses to pseudonymize `client_id` and `proton_pulse_user_id` in its public export. It does not sign anything | Any random 32+ byte string |
+| `BACKUP_AGE_RECIPIENT` (repo **variable**, not a secret) | Public age key `backup-db.yml` encrypts the nightly database backup to (#580). The matching private key is kept offline by the owner and is the only way to read a backup | `age-keygen -o key.txt`, then `age-keygen -y key.txt` |
 
 ### Discord webhooks
 

@@ -27,7 +27,7 @@ Tools:
 | `mdeguzis/proton-pulse-web` | Main app source, edge fn source, pipeline scripts, CI workflows | Yes |
 | `mdeguzis/proton-pulse-web-staging` | Staging preview target for gh-pages | Yes |
 | `mdeguzis/proton-pulse-web.wiki` | Public wiki (this page lives here) | Yes |
-| `mdeguzis/proton-pulse-data-backup` | Weekly + build-triggered tarball backups of Supabase + gh-pages | Private |
+| `mdeguzis/proton-pulse-data-backup` | Weekly + build-triggered exports of user_configs and author_avatars (owner ids HMAC-pseudonymized), the schema, and a gh-pages snapshot. Not a restorable database backup; see 3.0 | Yes |
 | `mdeguzis/decky-proton-pulse` | Companion Decky plugin source | Yes |
 | `mdeguzis/decky-proton-pulse.wiki` | Plugin wiki | Yes |
 | `mdeguzis/condenser-proton-pulse` | Condenser port of the plugin | Yes |
@@ -40,7 +40,7 @@ Tools:
 - Staging: `https://staging.proton-pulse.com` served from Cloudflare Pages project `proton-pulse-web-staging`.
 - Per-game data (prod): R2 bucket `proton-pulse-data` bound to `https://data.proton-pulse.com` (public GET, CORS open).
 - Per-game data (staging): R2 bucket `proton-pulse-data-staging` bound to `https://staging-data.proton-pulse.com` (post-#380 -- staging can no longer overwrite prod).
-- Backups: R2 bucket `proton-pulse-data-backups` bound to `https://backups.proton-pulse.com` (post-#381). Nightly tarball snapshots + a `latest.tar.gz` pointer.
+- Backups: R2 bucket `proton-pulse-data-backups`. Holds the encrypted nightly database backup under `db/` (#580). Its old public domain `https://backups.proton-pulse.com` still serves a July 2026 data snapshot from the retired #381 job and should be detached; the backup job refuses to leave a database copy where that domain can serve it. Per-game data snapshots moved to the `nightly-backup` GitHub release in #393.
 - Edge worker: `pp-edge-status` on Cloudflare Workers, powers the status page probe.
 - Secrets involved in all of the above (the two-token Cloudflare split, R2 scope): see the Cloudflare Pages + R2 section of [[Secrets-and-Environment]].
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
@@ -196,6 +196,31 @@ If a Build Site Data run stays in `in_progress` for over 30 min AFTER a `gh run 
 
 ## Phase 3 - data import
 
+### 3.0 Database restore from the encrypted backup (#580)
+
+This is the backup that brings the database back. `backup-db.yml` runs nightly at 04:30 UTC. It dumps every table in `public` (except `search_index`, which finalize rebuilds) plus `auth.users` and `auth.identities` through the Management API. The dump is encrypted to an age public key and stored as `db/db-<timestamp>.tar.gz.age` in the `proton-pulse-data-backups` R2 bucket, with `db/latest.tar.gz.age` pointing at the newest. The job keeps 30 days, and never fewer than the newest 7.
+
+CI only has the public key (repo variable `BACKUP_AGE_RECIPIENT`). The private key is held offline by the owner. Without it nobody can read these backups, including whoever restores them, so a handoff has to include it.
+
+1. Apply every migration to the new project (2.1 step 4).
+2. Download the backup with the R2 credentials:
+
+```bash
+aws s3 cp s3://proton-pulse-data-backups/db/latest.tar.gz.age . \
+  --endpoint-url "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+```
+
+3. Load it. The script checks every table file against the manifest hash before writing anything, loads with triggers and foreign keys off (`session_replication_role = replica`), moves the sequences past the restored ids, and compares row counts at the end. It refuses the prod project ref unless you pass `--allow-prod`.
+
+```bash
+SUPABASE_TOKEN=... python3 -m scripts.restore_db --project-ref <new-ref> \
+  --backup latest.tar.gz.age --identity ~/.proton-pulse-backup-age.key
+```
+
+After a restore everyone signs in again (sessions are not backed up). Avatar image files are not in this backup; `author_avatars` rows are.
+
+The older exports in `mdeguzis/proton-pulse-data-backup` (3.1 and 3.2) hash `client_id` and `proton_pulse_user_id` with `BACKUP_HMAC_SECRET`, so they can't reconnect reports to their owners. Use them only if the encrypted backup is unavailable.
+
 The backup repo has three artifact families under `latest/`:
 
 | File | Contents | Restore path |
@@ -260,7 +285,7 @@ scripts/restore-r2-from-snapshot.sh
 
 Same ~5 min. Replaces the old 30-90 min first-sync of a fresh staging bucket.
 
-The backup workflow that produces the tarballs is `.github/workflows/backup-r2-snapshot.yml` -- daily at 05:00 UTC, plus workflow_dispatch for on-demand.
+The nightly R2 snapshot workflow described here was retired in #393. Per-game data is now tarred at the end of each pipeline run and attached to the rolling `nightly-backup` GitHub release (`scripts/backup-to-release.sh`), and `scripts/restore-r2-from-snapshot.sh` pulls from that release. The commands above are the same.
 
 ### 3.3b Data restore (legacy gh-pages backup)
 
