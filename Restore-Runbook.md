@@ -234,7 +234,6 @@ The backup repo has three artifact families under `latest/`:
 | `latest-schema.tar.gz` | pg_dump of the schema (tables, RLS, functions, triggers) | Not needed if Phase 2.1 migrations were applied cleanly. Use for drift check only |
 | `latest-user_configs.tar.gz` | JSON dump of user_configs (Pulse reports) | `psql \copy` back into Supabase |
 | `latest-author_avatars.tar.gz` | Storage bucket dump | Upload via `supabase storage upload` |
-| `latest-site.tar.gz` | Full gh-pages snapshot (data JSONs, search-index, etc.) | `git checkout --orphan gh-pages && tar xf latest-site.tar.gz && git add -A && git commit && git push --force` |
 
 ### 3.1 user_configs import
 
@@ -293,25 +292,11 @@ Same ~5 min. Replaces the old 30-90 min first-sync of a fresh staging bucket.
 
 The nightly R2 snapshot workflow described here was retired in #393. Per-game data is now tarred at the end of each pipeline run and attached to the rolling `nightly-backup` GitHub release (`scripts/backup-to-release.sh`), and `scripts/restore-r2-from-snapshot.sh` pulls from that release. The commands above are the same.
 
-### 3.3b Data restore (legacy gh-pages backup)
+### 3.3b GitHub Pages rollback
 
-The `latest-site.tar.gz` tarball is a snapshot of the pre-#362 `gh-pages` layout. In the CF Pages era it is not what the live site reads (that's the R2 bucket + the CF Pages shell). Use it for:
+The `gh-pages` branch itself is the rollback copy. It is kept, frozen at the pre-#362 layout, and section 2.3.1 switches GitHub Pages back on from it. Nothing needs restoring first.
 
-- **Rollback**: repush the tarball to `gh-pages` and follow section 2.3.1 to activate GitHub Pages.
-- **Cold-start R2**: dispatch `update-data.yml` (see 2.4). The pipeline probes fresh and uploads to R2, so the tarball is not strictly required. Use it only if you need the historical exact snapshot.
-
-Rollback restore:
-
-```bash
-git clone --depth 1 git@github.com:<yourorg>/proton-pulse-web.git ghp
-cd ghp
-git checkout --orphan gh-pages
-git rm -rf .
-tar xzf ../latest-site.tar.gz
-git add -A
-git commit -m "Restore from backup"
-git push origin gh-pages --force
-```
+`backup.yml` used to tar that branch into `latest-site.tar.gz` every run. It only ever held the top-level HTML, JS, CSS and images, and since the cutover it re-saved the same frozen copy, so it was dropped (#31). Older releases in the backup repo still carry it. For the site shell at any deployed version, check out that SHA from this repo. For per-game data, use 3.3a.
 
 ## Phase 4 - wiki restore
 
