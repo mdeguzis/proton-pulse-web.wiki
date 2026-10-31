@@ -58,7 +58,9 @@ gh secret set NAME --repo mdeguzis/proton-pulse-web
 | `SUPABASE_URL` | REST base URL used by pipeline scripts to fetch Pulse rows | Same value as the edge-fn built-in |
 | `SUPABASE_ANON_KEY` | Anon key for the pipeline's Supabase reads | Same value as the edge-fn built-in |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service-role key for pipeline writes (e.g. `data-versions.json` bookkeeping) | Sensitive -- rotate immediately if leaked |
-| `SUPABASE_TOKEN` | Personal access token so the deploy-functions workflow can push edge fn code | From https://supabase.com/dashboard/account/tokens, no expiry |
+| `SUPABASE_TOKEN` | Personal access token for the Management API: deploy-functions pushes edge fn code with it, migrations run through it, and `backup-db.yml` dumps the database with it (#580) | From https://supabase.com/dashboard/account/tokens, no expiry |
+
+The Supabase Canary workflow (`supabase-canary.yml`, daily at 08:00 UTC, also `make supabase-canary`) proves these keep working: the anon key reads and a bogus key gets 401, an anon RPC answers, the service-role key reads `admins` rows that anon is filtered out of, and `SUPABASE_TOKEN` reads the project as ACTIVE_HEALTHY while a bogus token gets 401 (#383). A failure posts to #builds through Discord CI Status.
 | `STEAM_API_KEY` | Some pipeline steps hit `api.steampowered.com` directly (e.g. Steam catalog fetches) | Same value as the Supabase secret; keep in sync |
 | `SGDB_API_KEY` | Nightly box-art enrichment | Same value as the Supabase secret |
 | `OPENAI_API_KEY` | `content-moderation.yml` runs a moderation pass on flagged phrases | Optional -- workflow degrades to rule-based when unset |
