@@ -103,7 +103,9 @@ Discord webhook URLs are treated as secrets so we can rotate them without editin
 | `DISCORD_WEBHOOK_RELEASES` | Release-published announcements |
 | `DISCORD_WEBHOOK_BACKUPS` | Nightly backup success + digest |
 
-If a webhook is leaked, revoke it in the Discord server settings and set the new URL under the same secret name -- workflows don't need to change.
+If a webhook is leaked, revoke it in the Discord server settings and set the new URL under the same secret name. The workflows don't need to change.
+
+Each `discord-*.yml` workflow posts with `curl -sS --fail-with-body --retry 3`, so a deleted or rotated webhook fails the run, and the log shows Discord's reason (usually `Unknown Webhook`). Before #584 they used a bare `curl -s`. A dead webhook got a 404 and the run still passed, which is how the releases webhook stayed dead for three months. `tests/discordWorkflows.test.js` keeps every webhook call strict.
 
 ### Canaries
 
