@@ -105,6 +105,20 @@ Discord webhook URLs are treated as secrets so we can rotate them without editin
 
 If a webhook is leaked, revoke it in the Discord server settings and set the new URL under the same secret name -- workflows don't need to change.
 
+### Canaries
+
+Every secret has a daily check that it still works, so a rotated or deleted one shows up the next morning instead of in the middle of a deploy (#383, #384). Each failure posts to #builds through Discord CI Status, and GitHub emails the owner about any failed scheduled run.
+
+| Workflow | Daily (UTC) | Covers |
+|---|---|---|
+| `r2-canary.yml` | 07:00 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` put, list, get and delete on all three buckets |
+| `supabase-canary.yml` | 08:00 | anon key, service-role key (must read rows RLS hides from anon), `SUPABASE_TOKEN` |
+| `secrets-canary.yml` | 08:30 | `CLOUDFLARE_API_TOKEN` (reads the Pages project), every Discord webhook (a GET, nothing is posted), `STEAM_API_KEY`, `SGDB_API_KEY`, `STAGING_DEPLOY_TOKEN` and `BACKUP_REPO_TOKEN` (read their repos), plus `OPENAI_API_KEY` and `VT_API_KEY` when set |
+
+In CI the secrets canary runs with `REQUIRE_ALL=1`, so a missing required secret fails it. The GitHub PAT checks prove the token is alive and can read its repo; write access can't be checked without writing. Run any of them locally with `make r2-canary`, `make supabase-canary` or `make secrets-canary`. Local runs skip whatever isn't in your environment.
+
+A new secret ships with a line in one of these scripts.
+
 ### Built-in
 
 `GITHUB_TOKEN` is injected automatically by GitHub Actions -- do not set it manually. It's scoped to the repo it runs in.

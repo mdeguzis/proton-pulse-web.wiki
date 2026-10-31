@@ -18,6 +18,12 @@ Tools:
 
 - `gh`, `git`, `jq`, `curl`, `psql`, `python3`, `uv`, `pnpm`, `supabase` CLI.
 
+## What is irreplaceable
+
+Only Supabase holds data nobody can regenerate: reports, votes, cloud configs, playtime, plugin links, user systems, admin decisions and the accounts themselves. It is backed up nightly and encrypted (3.0). Everything on R2 is derived. The ~187k per-game files are built by the pipeline from Supabase, ProtonDB and Steam, and a full pipeline run rebuilds them. The costly derived piece is the ProtonDB probe cache, because rebuilding it cold means re-probing every game into Steam and ProtonDB rate limits. It lives on GitHub, off Cloudflare, in `gh-pages/.pipeline-state/` (#171). The `nightly-backup` release asset is a copy of the per-game `data/` tree, also off Cloudflare (#393).
+
+So a restore puts the database back first (3.0), then lets the pipeline regenerate the rest, using the R2 snapshot (3.3a) only to skip the wait (#384).
+
 ## Phase 1 - what exists
 
 ### Git repos
