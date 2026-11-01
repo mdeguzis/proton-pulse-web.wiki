@@ -117,7 +117,7 @@ make pre-push
 
 This runs three things in sequence:
 
-1. **cache-bust** (`make build`) - recomputes `?v=` hashes on all JS/CSS imports based on file content. Every file that changed gets a new hash; unchanged files keep theirs.
+1. **cache-bust** (`make build`) - recomputes `?v=` hashes on all JS/CSS imports based on file content. A changed file gets a new hash, and so does every JS module that imports it, directly or further up the chain (#595). Files with nothing changed below them keep theirs.
 2. **Jest tests** (`make coverage`) - unit tests, manifest completeness check, and coverage gate.
 3. **Smoke render** (`make smoke`) - headless render check that catches missing imports before they hit CI.
 

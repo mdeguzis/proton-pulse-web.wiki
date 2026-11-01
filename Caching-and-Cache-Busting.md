@@ -13,13 +13,17 @@ The site ships raw ES modules and CSS with no bundler. Browsers and the Pages CD
 1. Relative ES module imports inside JS files, for example `import { x } from './foo.js?v=ab12cd34'`
 2. `src` and `href` references to local `css/` and `js/` files inside every `*.html`
 
-The `?v=` value is the first 8 hex digits of the md5 of the referenced file. Change the file, the hash changes, every reference to it changes, and the browser and CDN treat it as a new URL.
+The `?v=` value is 8 hex digits derived from the referenced file. For CSS, and for a JS module with no relative imports, it's the md5 of the file. For a JS module that imports other modules, it also covers everything that module loads (see below). When the hash changes, every reference to the file changes, and the browser and CDN treat it as a new URL.
 
 ### Transitive invalidation
 
-A JS file's content includes the `?v=` of its own imports. So when a leaf module changes, the importer's content changes too, which changes the importer's hash, and so on up the import graph. One edit to a shared helper busts the cache for the whole chain that depends on it, not just the helper.
+Pages serves `js/` with `cache-control: max-age=14400`, so a browser reuses any module URL it has seen for up to 4 hours. That means a module's `?v=` has to change when anything it loads changes, not only when its own source does. If `home.js` changes but `router.js` keeps the same `?v=`, a returning visitor reuses the cached `router.js`, which still imports the old `home.js`.
 
-This works even with circular imports between modules (e.g. `router.js` and the component renderers in `js/app/`). The hash for each file is computed from its *stripped* content (`?v=` parameters removed before hashing), so a file's hash depends only on its own source code and never on what it imports. The script writes the imports' `?v=` values in a single pass and the result is idempotent. Earlier versions hashed raw bytes, which oscillated forever on a cycle; that is fixed (see [issue #36](https://github.com/mdeguzis/proton-pulse-web/issues/36)).
+So each JS module's hash covers its own source plus the hashes of every relative module it imports, both `import ... from` and dynamic `import()`. One edit to a shared helper changes the `?v=` of every module above it, up to the `<script>` tag in the HTML.
+
+Import cycles, such as `router.js` and the component renderers in `js/app/`, are hashed as one group. The script finds the strongly connected components of the import graph. Each component gets a hash built from its members' sources and the hashes of the components it depends on, and each member mixes that with its own source, so members still get different values. Every input is *stripped* content (`?v=` parameters removed first), so a second run changes nothing, which is what issue [#36](https://github.com/mdeguzis/proton-pulse-web/issues/36) required. The hashes contain no file paths, so CI, the laptop and Termux produce the same values.
+
+Previously believed: that a file's own `?v=` changed whenever its imports did, because the import line's text changed. After the #36 fix, hashes were taken from stripped content, so that stopped being true, and a change deep in the graph only re-versioned its direct importers. On the Steam Frame deploy (#594), staging served the new `home.js` while browsers kept running the old one through a cached `router.js?v=cf79f6bc`. Fixed in [#595](https://github.com/mdeguzis/proton-pulse-web/issues/595). Dynamic `import()` calls weren't versioned at all before #595, and some carried hand-written values like `?v=00000001`.
 
 ## When it runs
 
