@@ -71,6 +71,8 @@ Because the Pages host has no `data/` files, a request for `/data/...` there wou
 
 `DATA_BASE` is set per environment: `https://data.proton-pulse.com` for prod and `https://staging-data.proton-pulse.com` for staging. It goes into both `data-config.json` and `_redirects`. Until [#590](https://github.com/mdeguzis/proton-pulse-web/issues/590), `publish-shell.yml` didn't set it, so every staging shell push pointed staging at the prod bucket. `publish-cloudflare.sh` now refuses to deploy a project paired with the other environment's data host.
 
+Pages rejects any single file over 25 MiB. `coverage.html` crossed that once the PCGamingWiki catalog came back (26.2 MiB, [#592](https://github.com/mdeguzis/proton-pulse-web/issues/592)), so its rows moved out of the page. Finalize writes them to `coverage-rows.json`, `publish-cloudflare.sh` uploads that to `reports/coverage-rows.json` in the environment's bucket before the Pages deploy, and the page reads the data host from `data-config.json` and fetches the rows with a `?v=<hash>` that finalize bakes in. Shell-only deploys reuse the live page and the rows already in R2. The script also checks every file it ships to Pages against the 25 MiB limit before it touches R2. Before that check, a file that was too big got through the R2 sync and then failed at the wrangler step, which left new per-game data next to old top-level files.
+
 ### Workflow state in R2 (#396)
 
 State that has to survive between workflow runs is moving off the gh-pages branch and into a `_state/` prefix in each environment's data bucket. `scripts/r2-state.sh get|put` is the only way in. `get` exits 3 when the object isn't there and 1 on any other failure, so a caller can't confuse "not there" with "couldn't read it". Objects are uploaded with `Cache-Control: no-store`, so a read through the public data host is never stale. Nothing in `_state/` is secret.
@@ -384,6 +386,10 @@ Common causes of a failed staging or prod deploy, and what to check first.
 ### `Authentication error 10000` + `Invalid access token 9109` on Pages deploy
 
 Wrangler probes `/accounts` before every Pages deploy. Fails when `CLOUDFLARE_API_TOKEN` is missing **Account Settings Read**. Add that permission to the token in the Cloudflare dashboard (My Profile -> API Tokens -> Edit -> Add policy). The R2 credentials (`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`) are a **completely separate secret** -- rotating those does not affect `CLOUDFLARE_API_TOKEN` and vice versa.
+
+### `preflight failed; not deploying, R2 and Pages are unchanged`
+
+A file headed for Pages is over 25 MiB, or `coverage.html` is in the output without `coverage-rows.json`. The log line above it names the file. Nothing was uploaded, so fix the generator and redispatch. Anything that big belongs in R2, the way the coverage rows are (#592).
 
 ### `SignatureDoesNotMatch` on R2 sync
 
