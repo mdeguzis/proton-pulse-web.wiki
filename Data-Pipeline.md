@@ -216,6 +216,22 @@ These caches used to round-trip through the `gh-pages` branch. The Cloudflare de
 
 `sgdb-covers-cache.json` had never been persisted at all, so the SGDB phase probed the same alphabetically-first 100 Epic ids every night and shipped the same 15 covers. Persisting it alone would still stall: in sorted order the first ~3,000 ids go stale after 30 days and win the 100-probe cap again every night. `generate_sgdb_covers` now probes never-tried ids (and 429 give-ups) before stale refreshes, so it works through all 15,384 candidates in about 155 nights before refreshing.
 
+## Shared HTTP client (#411)
+
+`scripts/pipeline/http_client.py` is the one place pipeline code should make HTTP requests. Callers pass a URL, and the host decides how it's treated through a profile in `PROFILES`:
+
+- Pacing per host, shared by every module in the process. Finalize runs several Steam enrichers back to back, and they used to pace themselves separately: `release_years` at 0.3s and `steam_type` at 2.0s against the same appdetails endpoint. The faster one tripped Steam's throttle for all of them.
+- Retries with exponential backoff and jitter on 429, 5xx and transport errors, honoring `Retry-After`.
+- Statuses that count as failures but aren't retried. Steam answers a throttled client with 403, and retrying only deepens the ban.
+- A circuit breaker per host. After `breaker_limit` consecutive failures the host fails fast with `CircuitOpenError` for `breaker_cooldown` seconds, then lets one trial request through.
+- One error type, `HttpError`, whose message carries the method, the URL with secret query values masked, the reason, attempts and elapsed time.
+- `get_json()` raises `ResponseFormatError` on an HTML body or invalid JSON instead of returning something empty.
+- A summary line per host (requests, retries, failures, breaker trips, status counts), logged in finalize after the Steam type step.
+
+The Steam store profile (`store.steampowered.com`) uses 2.0s spacing, one retry, 403 as a failure and a breaker at 8 failures with a 300s cooldown.
+
+Migrated so far: `release_years` and `steam_type`. Everything else still uses its own urllib code and moves over as it's touched. Tests get a fresh client with sleeping disabled from an autouse fixture in `tests/conftest.py`, so breaker state never leaks between tests.
+
 ## Environment Variables
 
 | Variable | Default | Purpose |
