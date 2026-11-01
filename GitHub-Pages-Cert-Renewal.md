@@ -78,7 +78,7 @@ curl -sI https://www.proton-pulse.com/version.json | head -1   # expect HTTP/2 2
 
 ## Monitoring (#359)
 
-`.github/workflows/cert-monitor.yml` runs `scripts/cert-monitor.sh` every 6 hours and writes `cert-status.json` plus an append-only `cert-history.json` to gh-pages. It records both certs (edge by connecting to the domain, origin by connecting to a GitHub Pages IP with SNI) and GitHub's Pages ACME state. The GitHub read uses the built-in Actions `GITHUB_TOKEN`, so there is no PAT and nothing to rotate.
+`.github/workflows/cert-monitor.yml` runs `scripts/cert-monitor.sh` every 6 hours and writes `cert-status.json` plus an append-only `cert-history.json` to R2 state, under `_state/` in the prod data bucket ([#396](https://github.com/mdeguzis/proton-pulse-web/issues/396)). They used to be committed to gh-pages. `scripts/cert-monitor-state.sh` pulls the history before the check and pushes both files after. If R2 can't be read, the run stops instead of starting a new history, because the history can't be rebuilt. Every shell deploy copies both files into Pages through `scripts/preserve-cert-monitor.sh`, which reads them from `https://data.proton-pulse.com/_state/`. It records both certs (edge by connecting to the domain, origin by connecting to a GitHub Pages IP with SNI) and GitHub's Pages ACME state. The GitHub read uses the built-in Actions `GITHUB_TOKEN`, so there is no PAT and nothing to rotate.
 
 The status page cert card reads those files: the edge cert drives the headline and the burndown graph, and the origin cert and ACME state show as a muted operator line. The expiry dates are public, so all of it is on the public status page.
 

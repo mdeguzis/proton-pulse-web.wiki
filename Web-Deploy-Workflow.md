@@ -69,6 +69,14 @@ Per-game data buckets (~187k files) live in the R2 bucket `proton-pulse-data`, s
 
 Because the Pages host has no `data/` files, a request for `/data/...` there would fall through to the SPA shell and come back as HTML with a 200. `publish-cloudflare.sh` writes a `_redirects` rule, `/data/* $DATA_BASE/data/:splat 302`, so anything still using the old path lands on R2. Plugin builds up to v1.15.0 rely on it (decky-proton-pulse#131, #562). New code should go to `data.proton-pulse.com` directly (the web app uses `dataUrl()`).
 
+`DATA_BASE` is set per environment: `https://data.proton-pulse.com` for prod and `https://staging-data.proton-pulse.com` for staging. It goes into both `data-config.json` and `_redirects`. Until [#590](https://github.com/mdeguzis/proton-pulse-web/issues/590), `publish-shell.yml` didn't set it, so every staging shell push pointed staging at the prod bucket. `publish-cloudflare.sh` now refuses to deploy a project paired with the other environment's data host.
+
+### Workflow state in R2 (#396)
+
+State that has to survive between workflow runs is moving off the gh-pages branch and into a `_state/` prefix in each environment's data bucket. `scripts/r2-state.sh get|put` is the only way in. `get` exits 3 when the object isn't there and 1 on any other failure, so a caller can't confuse "not there" with "couldn't read it". Objects are uploaded with `Cache-Control: no-store`, so a read through the public data host is never stale. Nothing in `_state/` is secret.
+
+Moved so far: `cert-status.json`, `cert-history.json`. Still on gh-pages: the store catalog caches, `steam-type-cache.json`, the box-art and release-year caches the pipeline seeds from, and `.pipeline-state/`.
+
 **Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
 
 The retired GitHub Pages deploy path (`gh-pages` branch + `pages-build-deployment`) is kept as a rollback option only; see [Rollback to GitHub Pages](#rollback-to-github-pages).
@@ -300,7 +308,7 @@ The `staging_with_finalize` mode reuses the sharded chunk state saved to `gh-pag
 | Update ProtonDB Data (`update-data.yml`) | manual dispatch, cron, staging/prod deploy targets | Full data pipeline. Deploys to CF Pages by default (`deploy_target=cloudflare`) via `publish-cloudflare.sh`. `ghpages` option kept as rollback. |
 | Deploy Cloudflare Workers (`deploy-worker.yml`) | push to workers/**, manual dispatch | Wrangler deploy of the pp-edge-status worker |
 | Deploy Cloudflare Functions (`deploy-functions.yml`) | push to supabase/functions/**, manual dispatch | Deploys Supabase edge functions |
-| Cert Monitor (`cert-monitor.yml`) | every 6 hours | Reads the served TLS cert, writes cert-status.json + cert-history.json to gh-pages (still the source of truth; `publish-cloudflare.sh` copies these into the CF Pages deploy) |
+| Cert Monitor (`cert-monitor.yml`) | every 6 hours | Reads the served TLS cert, writes cert-status.json + cert-history.json to `_state/` in the prod R2 bucket (#396); `publish-cloudflare.sh` copies them into every CF Pages deploy |
 | Content Moderation (`content-moderation.yml`) | scheduled | Scans submitted reports for banned phrases |
 | Sync staging repo (`sync-staging-main.yml`) | push to main/staging, daily | Mirrors branch to the retired staging repo (kept as rollback) |
 | pages-build-deployment | automatic on gh-pages push | GitHub Pages build for the retired live site (rollback only) |

@@ -8,7 +8,7 @@ Filed as issue [#254](https://github.com/mdeguzis/proton-pulse-web/issues/254). 
 
 The health check runs on a Cloudflare Worker called `pp-edge-status`, not GitHub Actions. GitHub's `schedule:` cron was best-effort: runs drifted 15 to 45+ minutes under load, got skipped, and got auto-disabled after 60 days of repo inactivity. It also only wrote `edge-status.json` to the prod `gh-pages` branch, so the staging status page had no live data. A Cloudflare Cron Trigger fires on time, and one CORS endpoint feeds both prod and staging.
 
-The old `.github/workflows/edge-fn-health.yml` (running `scripts/check-edge-fn-health.sh`) is now `workflow_dispatch` only, for debugging the check script by hand. Its `schedule:` block was removed in [#519](https://github.com/mdeguzis/proton-pulse-web/issues/519) after the worker was confirmed live; the `edge-status.json` it writes to gh-pages has no readers any more. The bash script's `FNS=()` array is the source of truth the worker's `FNS` list is kept in sync with (a test enforces parity).
+The old `.github/workflows/edge-fn-health.yml` (running `scripts/check-edge-fn-health.sh`) is now `workflow_dispatch` only, for debugging the check script by hand. Its `schedule:` block was removed in [#519](https://github.com/mdeguzis/proton-pulse-web/issues/519) after the worker was confirmed live; nothing reads `edge-status.json` any more, so since [#396](https://github.com/mdeguzis/proton-pulse-web/issues/396) a manual run prints it to the log instead of committing it to gh-pages. The bash script's `FNS=()` array is the source of truth the worker's `FNS` list is kept in sync with (a test enforces parity).
 
 ## Where everything lives
 
