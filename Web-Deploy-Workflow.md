@@ -77,7 +77,7 @@ Pages rejects any single file over 25 MiB. `coverage.html` crossed that once the
 
 State that has to survive between workflow runs is moving off the gh-pages branch and into a `_state/` prefix in each environment's data bucket. `scripts/r2-state.sh get|put` is the only way in. `get` exits 3 when the object isn't there and 1 on any other failure, so a caller can't confuse "not there" with "couldn't read it". Objects are uploaded with `Cache-Control: no-store`, so a read through the public data host is never stale. Nothing in `_state/` is secret.
 
-Moved so far: `cert-status.json`, `cert-history.json`. Still on gh-pages: the store catalog caches, `steam-type-cache.json`, the box-art and release-year caches the pipeline seeds from, and `.pipeline-state/`.
+Moved so far: `cert-status.json`, `cert-history.json`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. Still on gh-pages: the store catalog caches, the box-art and release-year caches the pipeline seeds from, and `.pipeline-state/`.
 
 **Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
 
