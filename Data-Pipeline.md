@@ -286,6 +286,8 @@ Two-part fix, both landed:
 
 The workflow piece is the load-bearing change. The Python side was already in place, but `data_output_path.iterdir()` only saw the artifact's small set until gh-pages data was merged in.
 
+**Update (#396):** the base no longer comes from gh-pages. Nothing has written gh-pages' `data/` since the Cloudflare move (last change 2026-09-20), so every nightly after that rebuilt from a seven-week-old copy, and games first probed after September looked missing every night. Each successful Cloudflare deploy now pushes `data/` as one archive, `_state/data-snapshot.tar.zst`, into the bucket it deployed to. The next finalize pulls prod's copy over the public data host and extracts it with `--skip-old-files`, so the fresh artifact still wins on overlap (`scripts/data-snapshot.sh`). If there's no snapshot, or it's corrupt or unreachable, it falls back to gh-pages' `data/`. With neither it fails rather than build on an empty base. Push refuses a `data/` that has fewer than 90% of the app directories the run started from, so one bad night can't shrink the next night's base. The seven cache copies that used to follow the merge were removed too: the Actions probe-cache restore overwrote each of them straight afterwards.
+
 ### Impact
 
 Probe-backfill drops from ~4 hours to seconds on no-change runs. The full pipeline now finishes in under 15 minutes when there's nothing new to fetch from ProtonDB.
