@@ -12,20 +12,20 @@ Standardized by [#218](https://github.com/mdeguzis/proton-pulse-web/issues/218).
 | `issue_id` | string (numeric) | GitHub issue number to comment the run summary back on. Blank = no comment. |
 | `dry_run` | boolean | Preview mode: workflow reads upstream data but skips Supabase writes and gh-pages commits. Best-effort per stage. |
 
-Not every workflow has an app-scoped meaning -- catalog fetchers and backups run holistically -- so those omit `app_ids` and only accept `issue_id` + `dry_run`. The domain-specific input name is kept where it already exists (`backfill_app_ids` in `update-data.yml`, `app_ids` in `steam-metadata-fetch.yml`).
+Not every workflow has an app-scoped meaning -- catalog fetchers and backups run holistically -- so those omit `app_ids` and only accept `issue_id` + `dry_run`. The domain-specific input name is kept where it already exists (`app_ids` in `steam-metadata-fetch.yml`).
 
 ## Which workflows accept them
 
 | Workflow | app_ids equivalent | issue_id | dry_run |
 |---|---|---|---|
-| `update-data.yml` | `backfill_app_ids` (domain-specific) | yes | yes (skips commits + writes per stage) |
+| `update-data.yml` | none (`backfill_app_ids` retired in #396) | yes | yes (skips commits + writes per stage) |
 | `steam-metadata-fetch.yml` | `app_ids` | yes | yes (fetches PICS but skips Supabase upserts) |
 | `content-moderation.yml` | `app_ids` (was `app_id`) | yes | yes (existing) |
 | `backup.yml` | n/a | yes | yes (produces artifacts locally, skips upload) |
 | `update-epic-catalog.yml` | n/a | yes | yes (fetches but skips commit) |
 | `update-gog-catalog.yml` | n/a | yes | yes (fetches but skips commit) |
 
-Discord webhook workflows, `deploy-on-merge`, `sync-staging-main`, and `retry-pages-build` are event reflectors -- they don't take these inputs.
+Discord webhook workflows, `sync-staging-main`, and `retry-pages-build` are event reflectors -- they don't take these inputs.
 
 ## How the issue back-comment works
 

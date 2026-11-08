@@ -89,7 +89,7 @@ The module is a normal ESM under `js/app/lib/` so it flows through the standard 
 2. Cache-bust runs in `make build` and stamps the import in `game-page.js` with a `?v=<hash>` query.
 3. `make cf-staging` deploys the shell (including the new `.js`) to `staging.proton-pulse.com` via `publish-shell.yml`.
 4. Verified against a well-covered game page (e.g. `#/app/620` Portal 2 or `#/app/292030` Witcher 3).
-5. Staging → main via a reviewed PR, then `make gh-pages-only`.
+5. Staging to main via a reviewed PR; publish-shell.yml deploys prod on merge.
 
 ## Related pages
 

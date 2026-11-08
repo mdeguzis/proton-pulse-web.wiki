@@ -162,7 +162,7 @@ When rotating a shared secret (Steam / SGDB / OpenAI / Supabase service role):
    - Supabase edge-function secrets (if applicable).
    - `mdeguzis/proton-pulse-web` repo secrets (if applicable).
 3. Redeploy the edge functions if the secret is server-side (`git push` a no-op change touching any `supabase/functions/**` file, or trigger `deploy-functions.yml` via workflow_dispatch).
-4. Trigger `update-data.yml` with `staging_only=true` to confirm the pipeline still runs cleanly.
+4. Run `make gh-staging-finalize` to confirm the pipeline still runs cleanly.
 5. Revoke the old value at the source once you confirm nothing depends on it.
 
 ---

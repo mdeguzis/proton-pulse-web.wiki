@@ -77,7 +77,7 @@ Pages rejects any single file over 25 MiB. `coverage.html` crossed that once the
 
 State that has to survive between workflow runs is moving off the gh-pages branch and into a `_state/` prefix in each environment's data bucket. `scripts/r2-state.sh get|put` is the only way in. `get` exits 3 when the object isn't there and 1 on any other failure, so a caller can't confuse "not there" with "couldn't read it". Objects are uploaded with `Cache-Control: no-store`, so a read through the public data host is never stale. Nothing in `_state/` is secret.
 
-Moved so far: `cert-status.json`, `cert-history.json`, and the store catalog caches `gog-catalog-cache.json` and `epic-catalog-cache.json`. The weekly GOG and Epic workflows pull their cache with `scripts/catalog-state.sh`, fetch, and push it back. Push refuses a catalog with no entries, so a bad upstream day can't overwrite the good copy. A failed pull only means a full re-fetch, since a catalog can always be rebuilt. Finalize, on prod and staging, reads both over the public data host with `scripts/fetch-public-state.sh`, which needs no keys. It falls back to the gh-pages copy until the first weekly run has filled R2, then `seed-catalog-cache.sh` keeps whichever copy has the newer `_ts`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. The nightly's `data/` base is `_state/data-snapshot.tar.zst` now (see Data-Pipeline.md), and the finalize cache seeds from gh-pages were dropped because the Actions probe cache already carried them. The probe chunk state (`_state/pipeline-state/`, see Data-Pipeline.md) moved too, per env, so staging pipeline runs no longer write prod's manifest. Still on gh-pages: the snapshot's one-time fallback, and the pages-only and backfill jobs that deploy there.
+Moved so far: `cert-status.json`, `cert-history.json`, and the store catalog caches `gog-catalog-cache.json` and `epic-catalog-cache.json`. The weekly GOG and Epic workflows pull their cache with `scripts/catalog-state.sh`, fetch, and push it back. Push refuses a catalog with no entries, so a bad upstream day can't overwrite the good copy. A failed pull only means a full re-fetch, since a catalog can always be rebuilt. Finalize, on prod and staging, reads both over the public data host with `scripts/fetch-public-state.sh`, which needs no keys. It falls back to the gh-pages copy until the first weekly run has filled R2, then `seed-catalog-cache.sh` keeps whichever copy has the newer `_ts`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. The nightly's `data/` base is `_state/data-snapshot.tar.zst` now (see Data-Pipeline.md), and the finalize cache seeds from gh-pages were dropped because the Actions probe cache already carried them. The probe chunk state (`_state/pipeline-state/`, see Data-Pipeline.md) moved too, per env, so staging pipeline runs no longer write prod's manifest. The pages-only, staging-preview and two backfill jobs, and `deploy-on-merge.yml` that dispatched pages-only on every merge, were retired rather than moved: they only ever deployed to gh-pages or the old staging repo. Still reading gh-pages: the one-time fallbacks for the data snapshot, the catalogs and the cert history, and the `deploy_target=ghpages` rollback path.
 
 **Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
 
@@ -127,7 +127,7 @@ If any step fails, fix it before committing. Do not commit with a failing `make 
 
 Two extra steps are required when adding a new file:
 
-1. Add it to `gh-pages-manifest.txt` -- the pages-only deploy only copies files listed there. A missing entry means the import 404s silently on production.
+1. Add it to `gh-pages-manifest.txt`. `publish-cloudflare.sh` only ships the shell files listed there. A missing entry means the import 404s silently on production.
 2. Add it to every relevant deploy step in `.github/workflows/update-data.yml`.
 
 The manifest test in Jest catches rule 1 automatically -- `npm test` will fail if a manifest JS file imports something not listed in the manifest.
@@ -409,11 +409,13 @@ Not a failure. `.github/workflows/backup.yml` runs on `workflow_run: completed` 
 
 ## Emergency overrides
 
-If you need to promote to production without going through the staging sync check (e.g. a hotfix that was already verified live):
+If you need to re-deploy the production shell by hand (e.g. a hotfix that was already verified live):
 
 ```bash
-FORCE_DEPLOY=1 gh workflow run update-data.yml --field pages_only=true
+make cf-prod
 ```
+
+The old `pages_only` dispatch this section used to show was retired in #396; it republished to gh-pages, which nothing serves.
 
 Use this sparingly. It bypasses the staging SHA check entirely.
 

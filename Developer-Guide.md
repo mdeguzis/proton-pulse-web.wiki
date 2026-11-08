@@ -72,52 +72,28 @@ The manifest test (`tests/manifest.test.js`) enforces rule 1 automatically -- `m
 ```
 local changes
     |
-make pre-push        (cache-bust + Jest + smoke)
+make pre-push        (cache-bust + Jest + Python tests + smoke)
     |
-git commit + push
+git commit + push to staging
     |
-make gh-staging      (staging-preview job -- no prod change)
+publish-shell.yml deploys the shell to https://staging.proton-pulse.com
     |
-verify at https://mdeguzis.github.io/proton-pulse-web-staging/
+PR staging into main, reviewed and merged
     |
-make gh-pages-only   (pages-only job -- promotes to prod)
-    |
-https://www.proton-pulse.com live
+publish-shell.yml deploys the shell to https://www.proton-pulse.com
 ```
 
-### Staging deploy
-
-Deploys the current `main` branch shell files (HTML/JS/CSS) to the staging site only. Reuses the existing `gh-pages` game data -- no pipeline run needed.
-
-```bash
-make gh-staging
-```
-
-- Triggers the `staging_only` path in `update-data.yml`
-- Only the `staging-preview` job runs; all pipeline jobs are skipped
-- Preview at: `https://mdeguzis.github.io/proton-pulse-web-staging/`
-
-### Promote to production
-
-Once staging is verified:
-
-```bash
-make gh-pages-only
-```
-
-- Triggers the `pages_only` path in `update-data.yml`
-- Redeploys shell files to `https://www.proton-pulse.com`
-- Also syncs the updated files to staging as a side effect
+Every push to `staging` or `main` that touches a user-facing file runs `publish-shell.yml` on its own. `make cf-staging` and `make cf-prod` re-dispatch it by hand. See [Web-Deploy-Workflow](Web-Deploy-Workflow) for the details.
 
 ### Full pipeline + deploy
 
-For changes that require fresh game data (new pipeline features, data format changes, coverage backfill):
+For changes that need fresh game data (new pipeline features, data format changes):
 
 ```bash
 make gh-run
 ```
 
-Runs the full 3-stage pipeline (build -> probe-chunks -> finalize) then deploys to production.
+Runs the full 3-stage pipeline (build, probe-chunks, finalize), then syncs data to R2 and deploys to Cloudflare Pages. `make gh-staging-pipeline` and `make gh-staging-finalize` do the same against staging, and `make gh-resume` / `make gh-finalize-only` are the rescue paths (see [Data-Pipeline](Data-Pipeline)).
 
 ### Watch active runs
 
@@ -135,35 +111,9 @@ Polls until all active runs finish, then exits.
 
 Go to: `https://github.com/mdeguzis/proton-pulse-web/actions/workflows/update-data.yml`
 
-Click **Run workflow** and fill in the inputs:
+Click **Run workflow**. Leave every input at its default to run the full daily pipeline. The other modes are `staging_with_pipeline`, `staging_with_finalize`, `resume` and `finalize_only`, listed in [Data-Pipeline](Data-Pipeline).
 
-| Input | Type | Description |
-|---|---|---|
-| `staging_only` | boolean | Deploy shell files to staging only, skip production |
-| `pages_only` | boolean | Redeploy shell files to production (pages-only, no data pipeline) |
-| `backfill_app_ids` | string | Comma-separated Steam app IDs to backfill (e.g. `730,570`) |
-| `coverage_backfill_issue_type` | choice | Coverage issue type: `no-titles`, `bad-app-id`, `no-protondb-data` |
-| `coverage_backfill_limit` | string | Max apps to process for coverage backfill (`0` = no limit) |
-
-Leave all inputs blank to run the full daily pipeline.
-
----
-
-## Targeted and coverage backfills
-
-Backfill specific app IDs without running the full pipeline:
-
-```bash
-make gh-backfill-apps BACKFILL_APP_IDS=1145350,2358720
-```
-
-Backfill apps with a known coverage gap:
-
-```bash
-make gh-coverage-backfill COVERAGE_BACKFILL_ISSUE_TYPE=no-titles COVERAGE_BACKFILL_LIMIT=50
-```
-
-Valid issue types: `no-titles`, `bad-app-id`, `no-protondb-data`.
+The `pages_only`, `staging_only`, `backfill_app_ids` and `coverage_backfill_*` inputs were retired in #396. They deployed to gh-pages or the old staging repo, which nothing reads since the Cloudflare move. To pull in a game the dump is missing, add its id to `config/live_backfill_app_ids.json`; the nightly's backfill step picks it up.
 
 ---
 
@@ -173,39 +123,26 @@ Valid issue types: `no-titles`, `bad-app-id`, `no-protondb-data`.
 |---|---|
 | `make build` | Update `?v=HASH` cache-bust strings in HTML and JS imports |
 | `make test-js` | Run Jest unit tests and manifest completeness check |
-| `make pre-push` | Full pre-push gate: build + test-js + smoke |
+| `make pre-push` | Full pre-push gate: build + coverage + test-py + smoke |
 | `make smoke` | Render-path smoke test against a local staged copy |
 | `make smoke-live` | Same smoke harness pointed at the production URL |
 | `make serve` | Vite dev server with CSS HMR at http://localhost:5173 |
 | `make install` | Install node deps via pnpm |
 | `make setup` | Bootstrap Python deps and install pg_dump |
-| `make sync-runtime` | Pull scoring-info.json and form-schema.json from the plugin repo |
 | `make test` | Run linting + Python test suite |
 | `make lint` | Run pyright + pylint + shellcheck |
 | `make test-py` | Run Python test suite via uv |
-| `make gh-staging` | Deploy to staging only (no prod change) |
-| `make gh-pages-only` | Promote current main to production |
+| `make cf-staging` | Re-dispatch the shell deploy to staging.proton-pulse.com |
+| `make cf-prod` | Re-dispatch the shell deploy to www.proton-pulse.com |
 | `make gh-run` | Trigger full data pipeline + production deploy |
-| `make gh-backfill-apps` | Trigger targeted app backfill |
-| `make gh-coverage-backfill` | Trigger coverage-based backfill |
+| `make gh-staging-pipeline` | Full pipeline, deployed to staging |
+| `make gh-staging-finalize` | Finalize only against prod chunk state, deployed to staging |
+| `make gh-resume` | Re-run only the chunks the last run did not finish |
+| `make gh-finalize-only` | Re-run finalize against the current chunk state |
 | `make gh-run-watch` | Poll active workflow runs until they finish |
 | `make gh-check` | Verify gh CLI is installed and authenticated |
 | `make backup-supabase` | Dump Supabase DB via pg_dump |
 | `make fetch-steam-catalog` | Fetch and cache Steam app IDs |
-
----
-
-## Staging site details
-
-| Item | Value |
-|---|---|
-| Repo | `mdeguzis/proton-pulse-web-staging` |
-| URL | `https://mdeguzis.github.io/proton-pulse-web-staging/` |
-| Branch | `gh-pages` |
-| Updated by | `staging_only` and `pages_only` workflow paths |
-| Secret required | `STAGING_DEPLOY_TOKEN` in `proton-pulse-web` repo secrets |
-
-The staging token is a fine-grained PAT scoped to `proton-pulse-web-staging` with **Contents: Read and write** permission.
 
 ---
 

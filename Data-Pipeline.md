@@ -40,7 +40,6 @@ flowchart LR
     Full[gh-run<br/>full pipeline] --> B --> P --> F
     Resume[gh-resume<br/>rescue partial] --> B
     Finalize[gh-finalize-only] --> F
-    StagingShell[gh-staging<br/>shell only] -.-> Shell[staging-preview job<br/>no data write]
     StagingFull[gh-staging-pipeline] --> B
     StagingFast[gh-staging-finalize] --> F
     style Full fill:#1e3a5f,color:#fff
@@ -251,15 +250,11 @@ Pacing doesn't help when Steam refuses the runner outright. On 2026-11-02 every 
 | Input | Make target | What it does |
 |---|---|---|
 | (none, defaults) | `make gh-run` | Full pipeline. Build -> probe-chunks -> finalize, deploys to prod. |
-| `pages_only=true` | `make gh-pages-only` | Skips the pipeline entirely, republishes only the HTML/JS/CSS shell + static assets against current gh-pages data. Used after a UI-only change is confirmed on staging. |
-| `staging_only=true` | `make gh-staging` | Deploys shell files to the staging repo (`proton-pulse-web-staging`). No pipeline run, no prod push. |
 | `staging_with_pipeline=true` | `make gh-staging-pipeline` | Full pipeline but deploys data + shell to the staging repo instead of prod. Slow (30+ min). Use when a pipeline-data change needs end-to-end verification before promotion (#117). |
-| `backfill_app_ids=<comma list>` | `make gh-backfill-apps ...` | Fetches specific app IDs into a small backfill artifact, publishes them. Skips the full pipeline. |
-| `coverage_backfill_issue_type=...` | `make gh-coverage-backfill ...` | Runs the coverage-issue backfill script for one class of missing data (no-titles / bad-app-id / no-protondb-data). |
 | `resume=true` | `make gh-resume` | Reads the R2 chunk manifest (`_state/pipeline-state/manifest.json`), subtracts completed chunks from the chunk matrix, and re-runs only the missing ones. Rescue path after a partial run (e.g. chunk 8 stalled while 1-7 + 9-10 completed -> new dispatch runs just `[08]`). Finalize verifies the full `expected_matrix` afterwards (#171 Phase 3). |
 | `finalize_only=true` | `make gh-finalize-only` | Skips build + probe-chunks entirely, re-runs only finalize against whatever chunk state is currently in R2 (`_state/pipeline-state/`). Use after a finalize-side bug fix when the probe cache is fine (#171 Phase 3). |
 
-Only one non-default mode should be set per dispatch. The gates in the workflow enforce this: e.g. `resume` and `finalize_only` are mutually exclusive with `staging_only`, `staging_with_pipeline`, `backfill_app_ids`, and `coverage_backfill_issue_type`.
+Only one non-default mode should be set per dispatch. The `pages_only`, `staging_only` and two backfill modes were retired in #396: they deployed to gh-pages or the old staging repo, which nothing reads. Games missing from the dump go in `config/live_backfill_app_ids.json`, which the nightly backfill step reads.
 
 ## Resolved: probe-backfill Re-fetching All Apps
 
