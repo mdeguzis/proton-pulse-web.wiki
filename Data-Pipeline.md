@@ -66,31 +66,33 @@ Outputs: `probe-input` artifact (data files + `pipeline-state.json`) and the chu
 Runs the ProtonDB summary probe in sequential chunks (`max-parallel: 1`). Each chunk:
 
 - Restores the pipeline cache (`.cache/protondb-summary-probe-cache.json`)
-- **Idempotent skip check** (`scripts/probe-idempotent-check.sh`, #171 Phase 4) -- hashes the current cache file and compares against this chunk's stored `input_sha` in the manifest. Match = state hasn't drifted since last successful run, so probe would find nothing new. Emits `skip=true` and the probe step gates itself off. Warm reruns become near-instant.
+- **Idempotent skip check** (`scripts/probe-idempotent-check.sh`, #171 Phase 4) -- hashes the current cache file and compares against this chunk's stored `input_sha` in the manifest. Match = state hasn't drifted since the chunk last completed in this plan, so probe would find nothing new. No cache, no manifest or an unreadable manifest all mean the probe runs. Emits `skip=true` and the probe step gates itself off. Warm reruns become near-instant.
 - Probes a slice of app IDs against ProtonDB's summary API (skipped if idempotent check fired)
 - Saves the updated cache under a fresh cache key
-- **Persists a durable snapshot** (`scripts/persist-chunk-state.sh`) to `gh-pages/.pipeline-state/chunks/chunk-NN.json.gz` plus a `manifest.json` entry (status, `app_count`, `input_sha`, `completed_at`, `run_id`, `run_attempt`). Runs on `if: always()` so a stalled chunk still records whatever it wrote before dying. Push loop retries up to 3 times with jittered backoff for cross-run contention. Skipped when the idempotent check fired (nothing to persist).
+- **Persists a durable snapshot** (`scripts/persist-chunk-state.sh`) to `_state/pipeline-state/chunks/chunk-NN.json.gz` in the env's R2 bucket, then adds a `manifest.json` entry (status, `app_count`, `input_sha`, `completed_at`, `run_id`, `run_attempt`). Only after a successful probe. It used to run under `if: always()`, which recorded a failed probe as completed, so a resume skipped it. A manifest it cannot read stops the job instead of being overwritten. Skipped when the idempotent check fired (nothing to persist).
 
 Skipped entirely when `chunk_count == 0` (all apps already cached).
 
 ### Durable chunk state (#171)
 
-The chunk-snapshot layout on `gh-pages`:
+Chunk state lives in R2 state (#396), in each env's data bucket: `proton-pulse-data` for prod, `proton-pulse-data-staging` for staging pipeline runs. It used to be commits to `gh-pages/.pipeline-state/`, which staging runs shared with prod. Writes go through `scripts/r2-state.sh` with step-scoped keys. Reads go keyless over the data host through `scripts/public-state-get.sh`, which exits 3 for a 404 and 1 for any other failure.
 
 ```
-.pipeline-state/
-  manifest.json           { updated_at, chunks: {"01": {status, app_count, input_sha, completed_at, run_id, run_attempt}, ...} }
+_state/pipeline-state/
+  manifest.json           { plan_run_id, planned, updated_at, chunks: {"01": {status, app_count, input_sha, completed_at, run_id, run_attempt}, ...} }
   chunks/
     chunk-01.json.gz      full probe cache after chunk 01 ran
     chunk-02.json.gz      full probe cache after chunk 02 ran (contains chunk 01's data too)
     ...
 ```
 
-Each snapshot is the FULL cache state after that chunk, not a delta, so recovery only needs the highest-numbered file. Finalize (Stage 3) verifies the manifest against `expected_matrix` (the full plan) and aborts loud with `chunk NN missing since T` if a gap is found -- surfaces runner-starvation incidents at the right layer instead of silently finalizing on stale data.
+A normal run's plan step replaces the manifest with an empty one for its own plan (`plan_run_id`, `planned`). Entries used to pile up forever, so all 30 chunks read as completed from earlier nights: `make gh-resume` subtracted every one and ran nothing, and the missing-chunk check could never fire. Resume keeps the manifest the interrupted run left. An empty plan leaves it alone so `finalize_only` still has the last chunks. Two overlapping runs in the same env can lose an entry in the manifest's read and write; finalize then names the missing chunk and stops.
+
+Each snapshot is the FULL cache state after that chunk, not a delta, so recovery only needs the highest-numbered file. The nightly also attaches the probe cache to the `nightly-backup` release as `protondb-probe-cache.json.gz`, so a copy stays off Cloudflare. Finalize (Stage 3) verifies the manifest against `expected_matrix` (the full plan) and aborts loud with `chunk NN missing since T` if a gap is found -- surfaces runner-starvation incidents at the right layer instead of silently finalizing on stale data.
 
 ### Stage 3 -- `finalize`
 
-1. **Restore chunk state from gh-pages** (`scripts/restore-chunk-state.sh`) -- Reads `.pipeline-state/manifest.json`, verifies every chunk in `expected_matrix` (the full plan from Stage 1) is present and completed, then gunzips the highest-numbered snapshot into `.cache/protondb-summary-probe-cache.json`. Aborts loud with `chunk NN missing since T` if a gap is found so runner-starvation incidents surface here instead of finalizing on stale data. See #171 Phase 2.
+1. **Restore chunk state from R2** (`scripts/restore-chunk-state.sh`) -- Reads `_state/pipeline-state/manifest.json` over the data host (prod's for `staging_with_finalize`, staging's own for `staging_with_pipeline`), verifies every chunk in `expected_matrix` (the full plan from Stage 1) is present and completed, then gunzips the highest-numbered snapshot into `.cache/protondb-summary-probe-cache.json`. Aborts loud with `chunk NN missing since T` if a gap is found so runner-starvation incidents surface here instead of finalizing on stale data. See #171 Phase 2.
 2. **Backfill Probe Discoveries** -- Apps the probe found on ProtonDB but missing from local data get their live detailed reports fetched and written to year-bucket files.
 3. **Merge Pulse Reports** -- Pulls user-submitted configs from Supabase (`user_configs` table) and merges them into the same year-bucket files alongside ProtonDB data. See [Pulse Report Merge](#pulse-report-merge) below.
 4. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page. Tail step syncs `search-index.json` into the Supabase `search_index` Postgres table (#434) so the API-backed search endpoint has fresh data.
@@ -254,8 +256,8 @@ Pacing doesn't help when Steam refuses the runner outright. On 2026-11-02 every 
 | `staging_with_pipeline=true` | `make gh-staging-pipeline` | Full pipeline but deploys data + shell to the staging repo instead of prod. Slow (30+ min). Use when a pipeline-data change needs end-to-end verification before promotion (#117). |
 | `backfill_app_ids=<comma list>` | `make gh-backfill-apps ...` | Fetches specific app IDs into a small backfill artifact, publishes them. Skips the full pipeline. |
 | `coverage_backfill_issue_type=...` | `make gh-coverage-backfill ...` | Runs the coverage-issue backfill script for one class of missing data (no-titles / bad-app-id / no-protondb-data). |
-| `resume=true` | `make gh-resume` | Reads `gh-pages/.pipeline-state/manifest.json`, subtracts completed chunks from the chunk matrix, and re-runs only the missing ones. Rescue path after a partial run (e.g. chunk 8 stalled while 1-7 + 9-10 completed -> new dispatch runs just `[08]`). Finalize verifies the full `expected_matrix` afterwards (#171 Phase 3). |
-| `finalize_only=true` | `make gh-finalize-only` | Skips build + probe-chunks entirely, re-runs only finalize against whatever state is currently in `gh-pages/.pipeline-state/`. Use after a finalize-side bug fix when the probe cache is fine (#171 Phase 3). |
+| `resume=true` | `make gh-resume` | Reads the R2 chunk manifest (`_state/pipeline-state/manifest.json`), subtracts completed chunks from the chunk matrix, and re-runs only the missing ones. Rescue path after a partial run (e.g. chunk 8 stalled while 1-7 + 9-10 completed -> new dispatch runs just `[08]`). Finalize verifies the full `expected_matrix` afterwards (#171 Phase 3). |
+| `finalize_only=true` | `make gh-finalize-only` | Skips build + probe-chunks entirely, re-runs only finalize against whatever chunk state is currently in R2 (`_state/pipeline-state/`). Use after a finalize-side bug fix when the probe cache is fine (#171 Phase 3). |
 
 Only one non-default mode should be set per dispatch. The gates in the workflow enforce this: e.g. `resume` and `finalize_only` are mutually exclusive with `staging_only`, `staging_with_pipeline`, `backfill_app_ids`, and `coverage_backfill_issue_type`.
 
