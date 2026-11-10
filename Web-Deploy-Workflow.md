@@ -77,11 +77,11 @@ Pages rejects any single file over 25 MiB. `coverage.html` crossed that once the
 
 State that has to survive between workflow runs is moving off the gh-pages branch and into a `_state/` prefix in each environment's data bucket. `scripts/r2-state.sh get|put` is the only way in. `get` exits 3 when the object isn't there and 1 on any other failure, so a caller can't confuse "not there" with "couldn't read it". Objects are uploaded with `Cache-Control: no-store`, so a read through the public data host is never stale. Nothing in `_state/` is secret.
 
-Moved so far: `cert-status.json`, `cert-history.json`, and the store catalog caches `gog-catalog-cache.json` and `epic-catalog-cache.json`. The weekly GOG and Epic workflows pull their cache with `scripts/catalog-state.sh`, fetch, and push it back. Push refuses a catalog with no entries, so a bad upstream day can't overwrite the good copy. A failed pull only means a full re-fetch, since a catalog can always be rebuilt. Finalize, on prod and staging, reads both over the public data host with `scripts/fetch-public-state.sh`, which needs no keys. It falls back to the gh-pages copy until the first weekly run has filled R2, then `seed-catalog-cache.sh` keeps whichever copy has the newer `_ts`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. The nightly's `data/` base is `_state/data-snapshot.tar.zst` now (see Data-Pipeline.md), and the finalize cache seeds from gh-pages were dropped because the Actions probe cache already carried them. The probe chunk state (`_state/pipeline-state/`, see Data-Pipeline.md) moved too, per env, so staging pipeline runs no longer write prod's manifest. The pages-only, staging-preview and two backfill jobs, and `deploy-on-merge.yml` that dispatched pages-only on every merge, were retired rather than moved: they only ever deployed to gh-pages or the old staging repo. So were `sync-staging-main.yml`, which force-pushed main to that repo on every push and nightly, and finalize's staging gh-pages deploy; with them went the last use of `STAGING_DEPLOY_TOKEN`. Still reading gh-pages: the one-time fallbacks for the data snapshot, the catalogs and the cert history, and the `deploy_target=ghpages` rollback path.
+Moved so far: `cert-status.json`, `cert-history.json`, and the store catalog caches `gog-catalog-cache.json` and `epic-catalog-cache.json`. The weekly GOG and Epic workflows pull their cache with `scripts/catalog-state.sh`, fetch, and push it back. Push refuses a catalog with no entries, so a bad upstream day can't overwrite the good copy. A failed pull only means a full re-fetch, since a catalog can always be rebuilt. Finalize, on prod and staging, reads both over the public data host with `scripts/fetch-public-state.sh`, which needs no keys. It falls back to the gh-pages copy until the first weekly run has filled R2, then `seed-catalog-cache.sh` keeps whichever copy has the newer `_ts`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. The nightly's `data/` base is `_state/data-snapshot.tar.zst` now (see Data-Pipeline.md), and the finalize cache seeds from gh-pages were dropped because the Actions probe cache already carried them. The probe chunk state (`_state/pipeline-state/`, see Data-Pipeline.md) moved too, per env, so staging pipeline runs no longer write prod's manifest. The pages-only, staging-preview and two backfill jobs, and `deploy-on-merge.yml` that dispatched pages-only on every merge, were retired rather than moved: they only ever deployed to gh-pages or the old staging repo. So were `sync-staging-main.yml`, which force-pushed main to that repo on every push and nightly, and finalize's staging gh-pages deploy; with them went the last use of `STAGING_DEPLOY_TOKEN`. The last gh-pages readers went in #396 too: the `deploy_target=ghpages` rollback, finalize's gh-pages checkout and its data/ and catalog fallbacks, and the one-time gh-pages seeds in `catalog-state.sh` and `cert-monitor-state.sh`. A missing data snapshot or cert history now stops the run instead of falling back.
 
 **Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
 
-The retired GitHub Pages deploy path (`gh-pages` branch + `pages-build-deployment`) is kept as a rollback option only; see [Rollback to GitHub Pages](#rollback-to-github-pages).
+The GitHub Pages deploy path (`gh-pages` branch + `pages-build-deployment`) is retired, rollback included; see [Rollback to GitHub Pages (retired)](#rollback-to-github-pages-retired).
 
 ---
 
@@ -172,7 +172,7 @@ make cf-staging      # dispatches publish-shell.yml against staging
 
 ### Legacy targets
 
-`make gh-staging` was REMOVED on 2026-08-14. It deployed to the retired `mdeguzis.github.io/proton-pulse-web-staging` repo, whose URL now 301-redirects, so the deploy had no visible effect. It survived as a rollback path and became a trap: the name reads like the obvious way to preview staging, so it got run while the reviewer sat waiting on `staging.proton-pulse.com`. Use `make cf-staging`. To roll back to GitHub Pages, dispatch the workflow directly, see [Rollback to GitHub Pages](#rollback-to-github-pages).
+`make gh-staging` was REMOVED on 2026-08-14. It deployed to the retired `mdeguzis.github.io/proton-pulse-web-staging` repo, whose URL now 301-redirects, so the deploy had no visible effect. It survived as a rollback path and became a trap: the name reads like the obvious way to preview staging, so it got run while the reviewer sat waiting on `staging.proton-pulse.com`. Use `make cf-staging`. The GitHub Pages rollback is retired too, see [Rollback to GitHub Pages (retired)](#rollback-to-github-pages-retired).
 
 ---
 
@@ -255,7 +255,7 @@ make cf-prod        # dispatches publish-shell.yml against main
 
 ### Legacy target
 
-`make gh-pages-only` was REMOVED on 2026-08-14 for the same reason as `gh-staging`. It deployed to the `gh-pages` branch, which GitHub Pages still builds, but DNS for `www.proton-pulse.com` points at CF Pages so that deploy was only reachable at `mdeguzis.github.io/proton-pulse-web/`. Prod shell deploys are automatic on push to `main` via publish-shell.yml; `make cf-prod` forces a re-deploy. To roll back to GitHub Pages, dispatch the workflow directly, see [Rollback to GitHub Pages](#rollback-to-github-pages).
+`make gh-pages-only` was REMOVED on 2026-08-14 for the same reason as `gh-staging`. It deployed to the `gh-pages` branch, which GitHub Pages still builds, but DNS for `www.proton-pulse.com` points at CF Pages so that deploy was only reachable at `mdeguzis.github.io/proton-pulse-web/`. Prod shell deploys are automatic on push to `main` via publish-shell.yml; `make cf-prod` forces a re-deploy. The GitHub Pages rollback is retired too, see [Rollback to GitHub Pages (retired)](#rollback-to-github-pages-retired).
 
 ---
 
@@ -306,7 +306,7 @@ The `staging_with_finalize` mode reuses prod's sharded chunk state in R2 (`_stat
 |---|---|---|
 | CI (`ci.yml`) | push to main/staging, daily | Jest + coverage, Supabase schema/RLS tests |
 | **Publish Shell to Cloudflare Pages (`publish-shell.yml`)** | **push to main/staging (path-filtered), manual dispatch** | **Fast shell-only CF Pages deploy (~1-2 min). Handles the day-to-day "my push is now live" path.** |
-| Update ProtonDB Data (`update-data.yml`) | manual dispatch, cron, staging/prod deploy targets | Full data pipeline. Deploys to CF Pages by default (`deploy_target=cloudflare`) via `publish-cloudflare.sh`. `ghpages` option kept as a prod-only rollback. |
+| Update ProtonDB Data (`update-data.yml`) | manual dispatch, cron, staging/prod deploy targets | Full data pipeline. Deploys to CF Pages via `publish-cloudflare.sh`, the only target since #396. |
 | Deploy Cloudflare Workers (`deploy-worker.yml`) | push to workers/**, manual dispatch | Wrangler deploy of the pp-edge-status worker |
 | Deploy Cloudflare Functions (`deploy-functions.yml`) | push to supabase/functions/**, manual dispatch | Deploys Supabase edge functions |
 | Cert Monitor (`cert-monitor.yml`) | every 6 hours | Reads the served TLS cert, writes cert-status.json + cert-history.json to `_state/` in the prod R2 bucket (#396); `publish-cloudflare.sh` copies them into every CF Pages deploy |
@@ -418,13 +418,8 @@ Use this sparingly. It bypasses the staging SHA check entirely.
 
 ---
 
-## Rollback to GitHub Pages
+## Rollback to GitHub Pages (retired)
 
-The GitHub Pages deploy path is preserved as a rollback if Cloudflare Pages goes down or a CF-side regression forces us to revert. Steps:
+There is no GitHub Pages rollback any more. The `deploy_target=ghpages` input and the orphan gh-pages deploy were removed in #396, along with the gh-pages fallbacks finalize used to read. Nothing in the pipeline reads or writes the `gh-pages` branch.
 
-1. **Dispatch the pipeline with `deploy_target=ghpages`** via workflow_dispatch (Actions -> Update ProtonDB Data -> Run workflow). This deploys shell + data to the `gh-pages` branch of the main repo.
-2. **Repoint DNS at Cloudflare** so `www.proton-pulse.com` -> the GitHub Pages IPs (`185.199.108-111.153`) instead of the CF Pages worker route.
-3. **Set Cloudflare SSL/TLS mode back to Full (non-strict).** Full (Strict) will 526 against GitHub Pages' Let's Encrypt cert because Cloudflare cannot validate it while proxied.
-4. If the GH Pages cert has expired during the CF-only window, follow the retired `GitHub-Pages-Cert-Renewal` walkthrough (kept in the wiki for exactly this scenario).
-
-Reverse the steps to return to CF Pages. Keep the rollback window short -- staying on GH Pages long-term reintroduces the origin-cert saga that motivated the migration.
+If Cloudflare Pages is down, the data in R2 and every pipeline state file are untouched, so the fix is to wait it out or redeploy once it is back (`make cf-prod`, then `make gh-run` if data is stale). Rebuilding the old path means reverting the #396 retirement commit, re-enabling GitHub Pages on a branch, repointing `www` DNS at `185.199.108-111.153` with Cloudflare SSL mode Full (non-strict), and getting a GitHub Pages cert ([[GitHub-Pages-Cert-Renewal]]). That takes a day of work, which is why it was not kept alive.

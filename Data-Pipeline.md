@@ -49,7 +49,7 @@ flowchart LR
     style Finalize fill:#155e75,color:#fff
 ```
 
-The finalize job branches on the deploy target: prod by default, staging (the staging R2 bucket and the `proton-pulse-web-staging` Cloudflare Pages project) when either `staging_with_pipeline` or `staging_with_finalize` is on. This is a hard mutual exclusion in the workflow gates, tested by `tests/test_staging_workflow_gates.py`. Missing either check is the exact bug that once force-pushed prod's frontend over a staging preview. `deploy_target=ghpages` is a prod-only rollback; a staging run that asks for it fails in finalize's first step instead of building for 30 minutes and publishing nothing (#396).
+The finalize job branches on the deploy target: prod by default, staging (the staging R2 bucket and the `proton-pulse-web-staging` Cloudflare Pages project) when either `staging_with_pipeline` or `staging_with_finalize` is on. This is a hard mutual exclusion in the workflow gates, tested by `tests/test_staging_workflow_gates.py`. Missing either check is the exact bug that once force-pushed prod's frontend over a staging preview. Cloudflare is the only deploy target; the `deploy_target` input and the gh-pages rollback were retired in #396.
 
 ### Stage 1 -- `build`
 
@@ -95,7 +95,7 @@ Each snapshot is the FULL cache state after that chunk, not a delta, so recovery
 3. **Merge Pulse Reports** -- Pulls user-submitted configs from Supabase (`user_configs` table) and merges them into the same year-bucket files alongside ProtonDB data. See [Pulse Report Merge](#pulse-report-merge) below.
 4. **Finalize** -- Builds `index.json`, `latest.json`, coverage report, search index, and data-index page. Tail step syncs `search-index.json` into the Supabase `search_index` Postgres table (#434) so the API-backed search endpoint has fresh data.
 5. **Fetch plugin-sourced data files** (`scripts/fetch-plugin-data.sh`) -- Pulls `form-schema.json` and `scoring-info.json` from decky-proton-pulse `main` into `/tmp/protondb-output/`. The run fails if either fetch fails or the body is not valid JSON. Before #546 nothing put them there, so every nightly Cloudflare deploy shipped prod without them and the submit form broke on the HTML fallback.
-6. **Deploy** -- `scripts/publish-cloudflare.sh` syncs `data/` to R2 and deploys the shell to Cloudflare Pages. The orphan `gh-pages` push only runs when `deploy_target` is not `cloudflare` (rollback path).
+6. **Deploy** -- `scripts/publish-cloudflare.sh` syncs `data/` to R2 and deploys the shell to Cloudflare Pages. It is the only deploy target; the gh-pages rollback was retired in #396.
 
 ### Search index sync (#434)
 
@@ -275,14 +275,16 @@ Two-part fix, both landed:
 - `backfill_probe_discoveries()` takes an `already_known_app_ids` set and unions it into the on-disk scan
 - `run_probe_backfill()` passes `indexed_app_ids | backfill_app_ids` from pipeline state
 
-**Workflow side** (`.github/workflows/update-data.yml`, finalize job):
+**Workflow side** (`.github/workflows/update-data.yml`, finalize job), as first landed:
 - Checkout `gh-pages` with `fetch-depth: 1` into `gh-pages-data/`
 - `cp -rn gh-pages-data/data/. /tmp/protondb-output/data/` before "Backfill Probe Discoveries" runs
 - `-rn` (no-clobber) preserves the artifact's fresh files; gh-pages only fills historical gaps
 
+The update below replaced both with the R2 data snapshot.
+
 The workflow piece is the load-bearing change. The Python side was already in place, but `data_output_path.iterdir()` only saw the artifact's small set until gh-pages data was merged in.
 
-**Update (#396):** the base no longer comes from gh-pages. Nothing has written gh-pages' `data/` since the Cloudflare move (last change 2026-09-20), so every nightly after that rebuilt from a seven-week-old copy, and games first probed after September looked missing every night. Each successful Cloudflare deploy now pushes `data/` as one archive, `_state/data-snapshot.tar.zst`, into the bucket it deployed to. The next finalize pulls prod's copy over the public data host and extracts it with `--skip-old-files`, so the fresh artifact still wins on overlap (`scripts/data-snapshot.sh`). If there's no snapshot, or it's corrupt or unreachable, it falls back to gh-pages' `data/`. With neither it fails rather than build on an empty base. Push refuses a `data/` that has fewer than 90% of the app directories the run started from, so one bad night can't shrink the next night's base. The seven cache copies that used to follow the merge were removed too: the Actions probe-cache restore overwrote each of them straight afterwards.
+**Update (#396):** the base no longer comes from gh-pages. Nothing has written gh-pages' `data/` since the Cloudflare move (last change 2026-09-20), so every nightly after that rebuilt from a seven-week-old copy, and games first probed after September looked missing every night. Each successful Cloudflare deploy now pushes `data/` as one archive, `_state/data-snapshot.tar.zst`, into the bucket it deployed to. The next finalize pulls prod's copy over the public data host and extracts it with `--skip-old-files`, so the fresh artifact still wins on overlap (`scripts/data-snapshot.sh`). If there's no snapshot, or it's corrupt or unreachable, it fails rather than build on an empty base; the gh-pages `data/` fallback went with the branch. Restore it from the `nightly-backup` release (see Restore-Runbook). Push refuses a `data/` that has fewer than 90% of the app directories the run started from, so one bad night can't shrink the next night's base. The seven cache copies that used to follow the merge were removed too: the Actions probe-cache restore overwrote each of them straight afterwards.
 
 ### Impact
 

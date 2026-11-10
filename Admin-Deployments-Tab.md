@@ -56,7 +56,7 @@ For higher throughput switch to an authenticated request with a fine-grained PAT
 
 ## What the "Target" column cannot always tell you
 
-Build Site Data can dispatch with any combination of `staging_with_pipeline`, `staging_with_finalize`, `deploy_target=ghpages|cloudflare`, etc. Those inputs are not exposed on the Actions runs API without a per-run detail fetch, which would blow the rate limit. So a `Build Site Data` row shows `pipeline (staging)` or `pipeline (main)` and expects the operator to click through to the run for detail.
+Build Site Data can dispatch with any combination of `staging_with_pipeline`, `staging_with_finalize`, `finalize_only`, etc. Those inputs are not exposed on the Actions runs API without a per-run detail fetch, which would blow the rate limit. So a `Build Site Data` row shows `pipeline (staging)` or `pipeline (main)` and expects the operator to click through to the run for detail.
 
 For most operators this is fine -- the vast majority of confusion is "did the last Publish Shell run for my push succeed?", and that row is unambiguous.
 

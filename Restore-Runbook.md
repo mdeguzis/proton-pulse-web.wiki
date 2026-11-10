@@ -51,7 +51,7 @@ So a restore puts the database back first (3.0), then lets the pipeline regenera
 - Secrets involved in all of the above (the two-token Cloudflare split, R2 scope): see the Cloudflare Pages + R2 section of [[Secrets-and-Environment]].
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
 - Discord server: check pinned invite `https://discord.gg/3XskyBRswp`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
-- The `gh-pages` branch is preserved as the prod rollback path only (`deploy_target=ghpages`). Nothing points to it in the live config. The `mdeguzis/proton-pulse-web-staging` repo is retired and not part of any path.
+- The `gh-pages` branch is retired (#396). No workflow reads or writes it and there is no GitHub Pages rollback. The `mdeguzis/proton-pulse-web-staging` repo is retired and not part of any path.
 
 ### Security scanner + moderation infrastructure
 
@@ -172,13 +172,13 @@ Recreate the `content-moderation-review` label in `mdeguzis/proton-pulse-web` (s
 7. Update the CF Worker `pp-edge-status`'s `ALLOWED_ORIGINS` array in `workers/edge-status/index.js` if any origin has changed; deploy via `make deploy-worker`.
 8. First push to `main` triggers `publish-shell.yml`, which deploys the shell to CF Pages.
 
-### 2.3.1 Rollback path (GitHub Pages)
+### 2.3.1 Rollback path (GitHub Pages): retired
 
-The GitHub Pages plumbing is preserved as rollback. To activate:
-1. Repoint `www` DNS to the GitHub Pages IPs (`185.199.108-111.153`).
-2. In `mdeguzis/proton-pulse-web` -> Settings -> Pages -> Custom domain: set `www.proton-pulse.com`.
-3. Wait for GitHub's cert to be issued, then flip Cloudflare proxy back on with SSL mode = Full (non-strict).
-4. Dispatch `update-data.yml` with `deploy_target=ghpages` to populate the `gh-pages` branch.
+There is none since #396. See [Rollback to GitHub Pages (retired)](Web-Deploy-Workflow#rollback-to-github-pages-retired) for what bringing it back would take.
+
+Two state files no longer have a gh-pages fallback, so a fresh bucket needs them restored before the first nightly:
+- `_state/data-snapshot.tar.zst`: without it finalize stops with "refusing to build on an empty base". Rebuild it from the `nightly-backup` release: extract the data tarball, then `bash scripts/data-snapshot.sh push <dir>` with the R2 env set.
+- `_state/cert-history.json`: without it cert-monitor stops rather than start a new series. Restore a saved copy with `bash scripts/r2-state.sh put`, or dispatch once with `CERT_HISTORY_START_FRESH=1` to accept a new history.
 
 ### 2.4 Rebuild pipeline state
 

@@ -2,7 +2,7 @@
 
 > **This page is deprecated as of #362.** `www.proton-pulse.com` and `staging.proton-pulse.com` are now served directly from Cloudflare Pages. There is only ONE TLS certificate in play (Cloudflare-managed, auto-renewed); the GitHub Pages origin cert / `bad_authz` ACME dance does not exist in the new setup.
 >
-> **Do not follow the walkthrough below unless you are executing an emergency rollback to GitHub Pages** (see the [Rollback to GitHub Pages](Web-Deploy-Workflow#rollback-to-github-pages) section of Web-Deploy-Workflow). The page is preserved verbatim because the rollback path still needs it and no one wants to reconstruct these steps at 2am.
+> **The GitHub Pages rollback was retired in #396** (see [Rollback to GitHub Pages (retired)](Web-Deploy-Workflow#rollback-to-github-pages-retired)). The walkthrough is kept only as a reference for anyone who rebuilds that path.
 >
 > Retired pieces:
 > - `scripts/renew-github-pages-cert.sh` -- deleted in #362.
