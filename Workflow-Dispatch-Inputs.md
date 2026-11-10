@@ -25,7 +25,7 @@ Not every workflow has an app-scoped meaning -- catalog fetchers and backups run
 | `update-epic-catalog.yml` | n/a | yes | yes (fetches but skips commit) |
 | `update-gog-catalog.yml` | n/a | yes | yes (fetches but skips commit) |
 
-Discord webhook workflows, `sync-staging-main`, and `retry-pages-build` are event reflectors -- they don't take these inputs.
+Discord webhook workflows, `publish-shell`, and `retry-pages-build` are event reflectors -- they don't take these inputs.
 
 ## How the issue back-comment works
 

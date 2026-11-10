@@ -2,11 +2,10 @@
 
 Every secret this project uses, where it lives, what it's for, and how to (re-)provision it. If you spin up a fresh clone, a new maintainer, or rotate a compromised credential, this is the checklist.
 
-Secrets live in three places:
+Secrets live in two places:
 
 1. **Supabase edge-function secrets** -- read by Deno edge functions via `Deno.env.get(...)`.
 2. **GitHub repository secrets on `mdeguzis/proton-pulse-web`** -- read by GitHub Actions workflows via `secrets.NAME`.
-3. **GitHub repository secrets on `mdeguzis/proton-pulse-web-staging`** -- one PAT so the main-repo workflow can push shell files there.
 
 Nothing sensitive is ever stored in the codebase or in memory. If you find a value hardcoded, treat it as a bug and rotate.
 
@@ -54,7 +53,6 @@ gh secret set NAME --repo mdeguzis/proton-pulse-web
 
 | Secret | Purpose | Notes |
 |---|---|---|
-| `STAGING_DEPLOY_TOKEN` | Push shell files to `mdeguzis/proton-pulse-web-staging` from the main-repo workflow | Fine-grained PAT scoped to `proton-pulse-web-staging`, Contents: Read and write |
 | `SUPABASE_URL` | REST base URL used by pipeline scripts to fetch Pulse rows | Same value as the edge-fn built-in |
 | `SUPABASE_ANON_KEY` | Anon key for the pipeline's Supabase reads | Same value as the edge-fn built-in |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service-role key for pipeline writes (e.g. `data-versions.json` bookkeeping) | Sensitive -- rotate immediately if leaked |
@@ -115,7 +113,7 @@ Every secret has a daily check that it still works, so a rotated or deleted one 
 |---|---|---|
 | `r2-canary.yml` | 07:00 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` put, list, get and delete on all three buckets |
 | `supabase-canary.yml` | 08:00 | anon key, service-role key (must read rows RLS hides from anon), `SUPABASE_TOKEN` |
-| `secrets-canary.yml` | 08:30 | `CLOUDFLARE_API_TOKEN` (reads the Pages project), every Discord webhook (a GET, nothing is posted), `STEAM_API_KEY`, `SGDB_API_KEY`, `STAGING_DEPLOY_TOKEN` and `BACKUP_REPO_TOKEN` (read their repos), plus `OPENAI_API_KEY` and `VT_API_KEY` when set |
+| `secrets-canary.yml` | 08:30 | `CLOUDFLARE_API_TOKEN` (reads the Pages project), every Discord webhook (a GET, nothing is posted), `STEAM_API_KEY`, `SGDB_API_KEY`, `BACKUP_REPO_TOKEN` (reads its repo), plus `OPENAI_API_KEY` and `VT_API_KEY` when set |
 
 In CI the secrets canary runs with `REQUIRE_ALL=1`, so a missing required secret fails it. The GitHub PAT checks prove the token is alive and can read its repo; write access can't be checked without writing. Run any of them locally with `make r2-canary`, `make supabase-canary` or `make secrets-canary`. Local runs skip whatever isn't in your environment.
 
@@ -127,9 +125,9 @@ A new secret ships with a line in one of these scripts.
 
 ---
 
-## GitHub Actions secrets on `mdeguzis/proton-pulse-web-staging`
+## Retired: `STAGING_DEPLOY_TOKEN`
 
-The staging repo has no workflows of its own -- everything is pushed to `gh-pages` from the main-repo workflow using `STAGING_DEPLOY_TOKEN`. No secrets need to be set on the staging repo itself.
+Nothing uses it since #396. It pushed to the old `mdeguzis/proton-pulse-web-staging` GitHub Pages repo, which staging.proton-pulse.com on Cloudflare Pages replaced. Delete the secret and revoke the PAT.
 
 ---
 

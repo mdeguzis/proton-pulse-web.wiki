@@ -27,15 +27,15 @@ flowchart LR
         B1[dump processing +<br/>backfill + chunk plan]
     end
     subgraph P[Stage 2: probe-chunks]
-        P1[ProtonDB probe<br/>parallel chunks<br/>persist to gh-pages]
+        P1[ProtonDB probe<br/>parallel chunks<br/>persist to R2 state]
     end
     subgraph F[Stage 3: finalize]
-        F1[restore chunk state<br/>from gh-pages] --> F2[probe backfill]
+        F1[restore chunk state<br/>from R2 state] --> F2[probe backfill]
         F2 --> F3[finalize.py<br/>build indexes]
         F3 --> F4[stats + hardware]
         F4 --> F5{deploy target}
-        F5 -- default --> F6[push to origin/gh-pages<br/>prod]
-        F5 -- staging_with_pipeline<br/>or staging_with_finalize --> F7[push to staging repo<br/>gh-pages]
+        F5 -- default --> F6[R2 + Cloudflare Pages<br/>prod]
+        F5 -- staging_with_pipeline<br/>or staging_with_finalize --> F7[staging R2 + Cloudflare Pages<br/>staging.proton-pulse.com]
     end
     Full[gh-run<br/>full pipeline] --> B --> P --> F
     Resume[gh-resume<br/>rescue partial] --> B
@@ -47,10 +47,9 @@ flowchart LR
     style StagingFull fill:#664d03,color:#fff
     style Resume fill:#155e75,color:#fff
     style Finalize fill:#155e75,color:#fff
-    style StagingShell fill:#495057,color:#fff
 ```
 
-The finalize job branches on the deploy target: prod runs by default, the staging repo receives the push when either `staging_with_pipeline` or `staging_with_finalize` is on. This is a hard mutual exclusion in the workflow gates, tested by `tests/test_staging_workflow_gates.py`. Missing either check is the exact bug that once force-pushed prod's frontend over a staging preview.
+The finalize job branches on the deploy target: prod by default, staging (the staging R2 bucket and the `proton-pulse-web-staging` Cloudflare Pages project) when either `staging_with_pipeline` or `staging_with_finalize` is on. This is a hard mutual exclusion in the workflow gates, tested by `tests/test_staging_workflow_gates.py`. Missing either check is the exact bug that once force-pushed prod's frontend over a staging preview. `deploy_target=ghpages` is a prod-only rollback; a staging run that asks for it fails in finalize's first step instead of building for 30 minutes and publishing nothing (#396).
 
 ### Stage 1 -- `build`
 
@@ -250,7 +249,7 @@ Pacing doesn't help when Steam refuses the runner outright. On 2026-11-02 every 
 | Input | Make target | What it does |
 |---|---|---|
 | (none, defaults) | `make gh-run` | Full pipeline. Build -> probe-chunks -> finalize, deploys to prod. |
-| `staging_with_pipeline=true` | `make gh-staging-pipeline` | Full pipeline but deploys data + shell to the staging repo instead of prod. Slow (30+ min). Use when a pipeline-data change needs end-to-end verification before promotion (#117). |
+| `staging_with_pipeline=true` | `make gh-staging-pipeline` | Full pipeline but deploys data + shell to staging.proton-pulse.com instead of prod. Slow (30+ min). Use when a pipeline-data change needs end-to-end verification before promotion (#117). |
 | `resume=true` | `make gh-resume` | Reads the R2 chunk manifest (`_state/pipeline-state/manifest.json`), subtracts completed chunks from the chunk matrix, and re-runs only the missing ones. Rescue path after a partial run (e.g. chunk 8 stalled while 1-7 + 9-10 completed -> new dispatch runs just `[08]`). Finalize verifies the full `expected_matrix` afterwards (#171 Phase 3). |
 | `finalize_only=true` | `make gh-finalize-only` | Skips build + probe-chunks entirely, re-runs only finalize against whatever chunk state is currently in R2 (`_state/pipeline-state/`). Use after a finalize-side bug fix when the probe cache is fine (#171 Phase 3). |
 

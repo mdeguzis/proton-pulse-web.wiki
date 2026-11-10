@@ -31,7 +31,7 @@ So a restore puts the database back first (3.0), then lets the pipeline regenera
 | Repo | Contains | Public |
 |---|---|---|
 | `mdeguzis/proton-pulse-web` | Main app source, edge fn source, pipeline scripts, CI workflows | Yes |
-| `mdeguzis/proton-pulse-web-staging` | Staging preview target for gh-pages | Yes |
+| `mdeguzis/proton-pulse-web-staging` | Retired GitHub Pages staging. Nothing pushes to it since #396; not needed for a restore | Yes |
 | `mdeguzis/proton-pulse-web.wiki` | Public wiki (this page lives here) | Yes |
 | `mdeguzis/proton-pulse-data-backup` | Weekly + build-triggered exports of user_configs and author_avatars (owner ids HMAC-pseudonymized), the schema, and a gh-pages snapshot. Not a restorable database backup; see 3.0 | Yes |
 | `mdeguzis/decky-proton-pulse` | Companion Decky plugin source | Yes |
@@ -51,7 +51,7 @@ So a restore puts the database back first (3.0), then lets the pipeline regenera
 - Secrets involved in all of the above (the two-token Cloudflare split, R2 scope): see the Cloudflare Pages + R2 section of [[Secrets-and-Environment]].
 - Supabase project: **`ilsgdshkaocrmibwdezk`** (URL `https://ilsgdshkaocrmibwdezk.supabase.co`).
 - Discord server: check pinned invite `https://discord.gg/3XskyBRswp`. See [Site Status Page](Site-Status-Page) for the incident + announcement webhooks.
-- GH Pages plumbing (`gh-pages` branch + `mdeguzis/proton-pulse-web-staging` repo) is preserved as the rollback path only. Nothing points to it in the live config.
+- The `gh-pages` branch is preserved as the prod rollback path only (`deploy_target=ghpages`). Nothing points to it in the live config. The `mdeguzis/proton-pulse-web-staging` repo is retired and not part of any path.
 
 ### Security scanner + moderation infrastructure
 
@@ -100,7 +100,6 @@ The full secret-by-secret table (name, where to get the value, which repo/settin
 
 - Supabase edge-function secrets (`STEAM_API_KEY`, `SGDB_API_KEY`, `SITE_URL`, ...).
 - GitHub Actions secrets on `mdeguzis/proton-pulse-web`, grouped by use: deploy + pipeline, **Cloudflare Pages + R2** (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), CI + backups, and Discord webhooks.
-- GitHub Actions secrets on `mdeguzis/proton-pulse-web-staging` (none needed).
 
 Read the Cloudflare Pages + R2 section carefully: the `cfat_` API token (`CLOUDFLARE_API_TOKEN`, for `wrangler pages deploy`) and the R2 S3 key pair (`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`, for `aws s3 sync`) are two different credentials and are not interchangeable. The R2 token must be scoped to all three buckets. The daily R2 Canary workflow verifies this.
 
@@ -338,7 +337,7 @@ If the domain, Supabase project, Cloudflare zone, and Discord server are being t
 3. Cloudflare: DNS zone -> Members -> add new member as Administrator, verify DNS still resolves, then remove the old member.
 4. Domain: registrar transfer (auth code + 5-day window).
 5. GitHub: repo settings -> Manage access -> add new maintainer, wait for accept, then transfer ownership under Settings -> Danger Zone.
-6. Cycle every PAT that the previous maintainer's account issued: `SUPABASE_TOKEN`, `BACKUP_REPO_TOKEN`, `STAGING_DEPLOY_TOKEN`, `GITHUB_TOKEN` shows up as `GITHUB_TOKEN` in Actions so that's free.
+6. Cycle every PAT that the previous maintainer's account issued: `SUPABASE_TOKEN`, `BACKUP_REPO_TOKEN`, `GITHUB_TOKEN` shows up as `GITHUB_TOKEN` in Actions so that's free.
 
 ## Zero-downtime secret rotation
 

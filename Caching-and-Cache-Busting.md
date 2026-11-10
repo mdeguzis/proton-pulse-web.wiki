@@ -161,7 +161,7 @@ After a correct deploy, the Pages CDN still holds the previous copy of a file at
 - To confirm what actually shipped, bypass the edge cache with a throwaway query string:
 
 ```bash
-curl -s "https://mdeguzis.github.io/proton-pulse-web-staging/admin.html?cb=$(date +%s)"
+curl -s "https://staging.proton-pulse.com/admin.html?cb=$(date +%s)"
 ```
 
 The server ignores the `?cb=` value, but the CDN sees an uncached URL and serves the freshly deployed file.

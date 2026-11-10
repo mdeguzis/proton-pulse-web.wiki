@@ -77,7 +77,7 @@ Pages rejects any single file over 25 MiB. `coverage.html` crossed that once the
 
 State that has to survive between workflow runs is moving off the gh-pages branch and into a `_state/` prefix in each environment's data bucket. `scripts/r2-state.sh get|put` is the only way in. `get` exits 3 when the object isn't there and 1 on any other failure, so a caller can't confuse "not there" with "couldn't read it". Objects are uploaded with `Cache-Control: no-store`, so a read through the public data host is never stale. Nothing in `_state/` is secret.
 
-Moved so far: `cert-status.json`, `cert-history.json`, and the store catalog caches `gog-catalog-cache.json` and `epic-catalog-cache.json`. The weekly GOG and Epic workflows pull their cache with `scripts/catalog-state.sh`, fetch, and push it back. Push refuses a catalog with no entries, so a bad upstream day can't overwrite the good copy. A failed pull only means a full re-fetch, since a catalog can always be rebuilt. Finalize, on prod and staging, reads both over the public data host with `scripts/fetch-public-state.sh`, which needs no keys. It falls back to the gh-pages copy until the first weekly run has filled R2, then `seed-catalog-cache.sh` keeps whichever copy has the newer `_ts`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. The nightly's `data/` base is `_state/data-snapshot.tar.zst` now (see Data-Pipeline.md), and the finalize cache seeds from gh-pages were dropped because the Actions probe cache already carried them. The probe chunk state (`_state/pipeline-state/`, see Data-Pipeline.md) moved too, per env, so staging pipeline runs no longer write prod's manifest. The pages-only, staging-preview and two backfill jobs, and `deploy-on-merge.yml` that dispatched pages-only on every merge, were retired rather than moved: they only ever deployed to gh-pages or the old staging repo. Still reading gh-pages: the one-time fallbacks for the data snapshot, the catalogs and the cert history, and the `deploy_target=ghpages` rollback path.
+Moved so far: `cert-status.json`, `cert-history.json`, and the store catalog caches `gog-catalog-cache.json` and `epic-catalog-cache.json`. The weekly GOG and Epic workflows pull their cache with `scripts/catalog-state.sh`, fetch, and push it back. Push refuses a catalog with no entries, so a bad upstream day can't overwrite the good copy. A failed pull only means a full re-fetch, since a catalog can always be rebuilt. Finalize, on prod and staging, reads both over the public data host with `scripts/fetch-public-state.sh`, which needs no keys. It falls back to the gh-pages copy until the first weekly run has filled R2, then `seed-catalog-cache.sh` keeps whichever copy has the newer `_ts`. Retired instead of moved: `enrich-steam-types.yml`, which re-typed gh-pages' `search-index.json` through `appdetails` every 6 hours. Nothing live reads gh-pages, and the nightly GetItems sweep types every Steam game (#261), so its runs found nothing to do. `steam-type-cache.json` persists in the Actions probe cache like the other finalize caches. The nightly's `data/` base is `_state/data-snapshot.tar.zst` now (see Data-Pipeline.md), and the finalize cache seeds from gh-pages were dropped because the Actions probe cache already carried them. The probe chunk state (`_state/pipeline-state/`, see Data-Pipeline.md) moved too, per env, so staging pipeline runs no longer write prod's manifest. The pages-only, staging-preview and two backfill jobs, and `deploy-on-merge.yml` that dispatched pages-only on every merge, were retired rather than moved: they only ever deployed to gh-pages or the old staging repo. So were `sync-staging-main.yml`, which force-pushed main to that repo on every push and nightly, and finalize's staging gh-pages deploy; with them went the last use of `STAGING_DEPLOY_TOKEN`. Still reading gh-pages: the one-time fallbacks for the data snapshot, the catalogs and the cert history, and the `deploy_target=ghpages` rollback path.
 
 **Every push to `staging` or `main`** that touches a user-facing file (`*.html`, `css/**`, `js/**`, `gh-pages-manifest.txt`, `scripts/publish-cloudflare.sh`, `scripts/preserve-cert-monitor.sh`, or `.github/workflows/publish-shell.yml`) auto-triggers `publish-shell.yml`, which deploys the shell to the matching CF Pages project within ~1-2 minutes. No manual step required for typical UI changes.
 
@@ -147,7 +147,6 @@ Commit messages must follow [Conventional Commits](https://www.conventionalcommi
 On push, CI runs automatically:
 
 - **CI** (`ci.yml`) - Jest tests with coverage, Supabase schema/RLS integration tests
-- **Sync staging repo** (`sync-staging-main.yml`) - mirrors changes to `proton-pulse-web-staging` repo
 
 Watch CI at: https://github.com/mdeguzis/proton-pulse-web/actions
 
@@ -281,8 +280,8 @@ flowchart TD
     A[Change on staging] --> B{Touches JS / CSS / HTML only?}
     B -- yes --> C[make cf-staging<br/>~2 min<br/>shell only, staging reads prod data]
     B -- no --> D{Touches finalize.py or<br/>search-index / recent-reports /<br/>stats / most_played shape only?}
-    D -- yes --> E[make gh-staging-finalize<br/>~5 min<br/>skip probe + build,<br/>restore prod chunk state,<br/>rerun finalize + stats,<br/>push to staging repo]
-    D -- no --> F[make gh-staging-pipeline<br/>~30 min<br/>full pipeline against staging,<br/>push to staging repo]
+    D -- yes --> E[make gh-staging-finalize<br/>~5 min<br/>skip probe + build,<br/>restore prod chunk state,<br/>rerun finalize + stats,<br/>deploy to staging]
+    D -- no --> F[make gh-staging-pipeline<br/>~30 min<br/>full pipeline against staging,<br/>deploy to staging]
     C --> G[Verify at staging URL]
     E --> G
     F --> G
@@ -307,12 +306,11 @@ The `staging_with_finalize` mode reuses prod's sharded chunk state in R2 (`_stat
 |---|---|---|
 | CI (`ci.yml`) | push to main/staging, daily | Jest + coverage, Supabase schema/RLS tests |
 | **Publish Shell to Cloudflare Pages (`publish-shell.yml`)** | **push to main/staging (path-filtered), manual dispatch** | **Fast shell-only CF Pages deploy (~1-2 min). Handles the day-to-day "my push is now live" path.** |
-| Update ProtonDB Data (`update-data.yml`) | manual dispatch, cron, staging/prod deploy targets | Full data pipeline. Deploys to CF Pages by default (`deploy_target=cloudflare`) via `publish-cloudflare.sh`. `ghpages` option kept as rollback. |
+| Update ProtonDB Data (`update-data.yml`) | manual dispatch, cron, staging/prod deploy targets | Full data pipeline. Deploys to CF Pages by default (`deploy_target=cloudflare`) via `publish-cloudflare.sh`. `ghpages` option kept as a prod-only rollback. |
 | Deploy Cloudflare Workers (`deploy-worker.yml`) | push to workers/**, manual dispatch | Wrangler deploy of the pp-edge-status worker |
 | Deploy Cloudflare Functions (`deploy-functions.yml`) | push to supabase/functions/**, manual dispatch | Deploys Supabase edge functions |
 | Cert Monitor (`cert-monitor.yml`) | every 6 hours | Reads the served TLS cert, writes cert-status.json + cert-history.json to `_state/` in the prod R2 bucket (#396); `publish-cloudflare.sh` copies them into every CF Pages deploy |
 | Content Moderation (`content-moderation.yml`) | scheduled | Scans submitted reports for banned phrases |
-| Sync staging repo (`sync-staging-main.yml`) | push to main/staging, daily | Mirrors branch to the retired staging repo (kept as rollback) |
 | pages-build-deployment | automatic on gh-pages push | GitHub Pages build for the retired live site (rollback only) |
 
 `publish-shell.yml` and the finalize job in `update-data.yml` share a concurrency group `cf-pages-<project>` with `cancel-in-progress: false`. Deploys to the same CF Pages project queue behind each other rather than racing.
@@ -359,7 +357,6 @@ Wall clock for Build Site Data by scenario. If a run is 2x past the "typical" ba
 | Approve pending reports | 1-2 min | Supabase writes |
 | Copy catalog caches | < 1 min | |
 | Deploy to Cloudflare (R2 + Pages) | 15-45 min | R2 sync is the variable -- delta size drives it |
-| Deploy pipeline output to staging repo | 5-10 min | git push to `proton-pulse-web-staging` gh-pages branch |
 
 ### Red flags to watch for
 
